@@ -1,0 +1,7 @@
+  PID NAME
+    1 init
+ 2231 zygote64
+ 9876 com.cleandays.cleandays
+ 9911 com.cleandays.cleandays:sync
+ 9999 com.cleandays.cleandays2
+10001 com.other.app

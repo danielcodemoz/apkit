@@ -1,0 +1,3 @@
+List of devices attached
+R5CT1234ABC          no permissions (user in plugdev group; are your udev rules wrong?); see [http://developer.android.com/tools/device.html]
+

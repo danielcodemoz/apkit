@@ -1,0 +1,3 @@
+List of devices attached
+R5CT1234ABC            device usb:1-1 product:CPH2669EEA model:CPH2669 device:OP5A1BL1 transport_id:1
+
