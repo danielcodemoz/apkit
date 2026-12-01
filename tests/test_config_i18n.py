@@ -1,0 +1,65 @@
+import re
+from pathlib import Path
+
+from apkit import config, i18n
+
+
+def test_config_defaults_and_roundtrip(tmp_path, monkeypatch):
+    monkeypatch.setenv("APKIT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("APKIT_APPDATA", str(tmp_path / "appdata"))
+    c = config.load_config()
+    assert [a.package for a in c.apps] == ["com.meupredio.app", "com.cleandays.cleandays", "com.statusgo.app.debug"]
+    assert c.apps[0].apk.endswith("MeuPredio.apk") and "APK-teste" in c.apps[0].apk
+    c.lang = "en"
+    c.apps.append(config.AppEntry("X", "com.x.y", ""))
+    config.save_config(c)
+    c2 = config.load_config()
+    assert c2.lang == "en" and c2.find("com.x.y") is not None and len(c2.apps) == 4
+
+
+def test_config_corrupt_file_falls_back(tmp_path, monkeypatch):
+    monkeypatch.setenv("APKIT_APPDATA", str(tmp_path))
+    (tmp_path / "APKit").mkdir()
+    (tmp_path / "APKit" / "config.json").write_text("{not json", encoding="utf-8")
+    assert config.load_config().lang == "pt"
+
+
+def test_checklist_per_app_and_version(tmp_path, monkeypatch):
+    monkeypatch.setenv("APKIT_APPDATA", str(tmp_path))
+    data = {"done": {"opens": True}, "custom": [{"id": "c1", "text": "Login", "done": True}]}
+    config.save_checklist("com.a.b", "1.0", data)
+    assert config.load_checklist("com.a.b", "1.0") == data
+    assert config.load_checklist("com.a.b", "1.1") == {"done": {}, "custom": []}  # versão nova = lista nova
+    assert config.checklist_path("com.a.b", "1.0").parent.name == "checklists"
+    assert set(config.DEFAULT_CHECK_IDS) == {"opens", "texts", "rotate", "offline", "back", "perms"}
+
+
+def test_i18n_complete():
+    for key, v in i18n.S.items():
+        assert v.get("pt") and v.get("en"), key
+        ph = lambda s: sorted(re.findall(r"\{(\w+)\}", s))
+        assert ph(v["pt"]) == ph(v["en"]), key
+    for code, v in i18n.INSTALL_ERRORS.items():
+        assert v["pt"] and v["en"], code
+    assert len(i18n.HELP["pt"]) == len(i18n.HELP["en"]) >= 6
+    helptext = " ".join(t + b for t, b in i18n.HELP["pt"])
+    assert "INSTALL_FAILED_USER_RESTRICTED" in helptext and "unauthorized" in helptext
+
+
+def test_every_key_used_in_code_exists():
+    src = "\n".join(p.read_text(encoding="utf-8") for p in Path(i18n.__file__).parent.glob("*.py") if p.name != "i18n.py")
+    used = set(re.findall(r'\bT\("([a-z_.0-9]+)"', src))
+    used |= set(re.findall(r'"((?:btn|opt|mirror|drop|apps|log|st|msg|dlg|field|badge|busy|tab|err|card|help)\.[a-z_0-9]+)"', src))
+    missing = sorted(k for k in used if not k.endswith(".") and k not in i18n.S)
+    assert not missing, missing
+    for i in config.DEFAULT_CHECK_IDS:
+        assert "chk." + i in i18n.S
+
+
+def test_language_switch():
+    i18n.set_lang("en")
+    assert i18n.T("st.none") == "No phone"
+    i18n.set_lang("pt")
+    assert i18n.T("st.none") == "Sem telemóvel"
+    assert "{" not in i18n.T("st.connected", name="OPPO A40") and "OPPO A40" in i18n.T("st.connected", name="OPPO A40")
+    assert i18n.install_error_text("INSTALL_FAILED_USER_RESTRICTED").startswith("O telemóvel bloqueou")

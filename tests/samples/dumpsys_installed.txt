@@ -1,0 +1,18 @@
+Activity Resolver Table:
+  Non-Data Actions:
+      android.intent.action.MAIN:
+        7a1b2c3 com.cleandays.cleandays/.MainActivity filter 8d9e0f1
+Packages:
+  Package [com.cleandays.cleandays] (4f3a2b1):
+    userId=10234
+    pkg=Package{9c8d7e6 com.cleandays.cleandays}
+    codePath=/data/app/~~abc==/com.cleandays.cleandays-xyz==
+    versionCode=2001 minSdk=24 targetSdk=36
+    versionName=1.1.0
+    splits=[base, config.arm64_v8a]
+    flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]
+    User 0: ceDataInode=123 installed=true hidden=false suspended=false stopped=false notLaunched=false
+Hidden system packages:
+  Package [com.other] (1234):
+    versionCode=1 minSdk=1
+    versionName=9.9

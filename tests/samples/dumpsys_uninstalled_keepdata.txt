@@ -1,0 +1,6 @@
+Packages:
+  Package [com.kept.app] (4f3a2b1):
+    userId=10240
+    versionCode=7 minSdk=24 targetSdk=36
+    versionName=0.7
+    User 0: ceDataInode=123 installed=false hidden=false suspended=false
