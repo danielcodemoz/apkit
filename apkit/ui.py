@@ -59,7 +59,7 @@ def open_path(p) -> None:
 
 TABS = [("device", "nav.device", "device"), ("apps", "nav.apps", "apps"), ("errors", "nav.errors", "alert"),
         ("files", "nav.files", "folder")]
-MIRROR_W = 372
+MIN_W, MIN_H = 880, 560
 
 
 class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, SettingsMixin, _Root):
@@ -69,6 +69,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.cfg = cfgmod.load_config()
         set_lang(self.cfg.lang)
         paths.set_storage_root(self.cfg.storage_dir)
+        tools.set_prefer(self.cfg.tools_prefer)
         th.apply(self.cfg.theme, self.cfg.accent_for(self.cfg.theme))
         self.adb = Adb()
         self._ui_q: queue.Queue = queue.Queue()
@@ -76,7 +77,8 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self._wake = threading.Event()
         self.title("APKit")
         self.configure(fg_color=th.BG)
-        self.minsize(1000, 640)
+        sw0, sh0 = self.logical_screen()
+        self.minsize(min(MIN_W, sw0), min(MIN_H, sh0 - 40))
         self._set_icon()
 
         # estado do telemóvel
@@ -93,6 +95,8 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.busy: dict[str, str] = {}
         self._versions_due = 0.0
         self._live_due = 0.0
+        self._pids_due = 0.0
+        self._orient_due = 0.0
         self._status_sig = None
         self.page = ""
         self.pages: dict[str, ctk.CTkFrame] = {}
@@ -122,9 +126,8 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         except Exception:
             log.exception("startup")
         threading.Thread(target=self._monitor_loop, daemon=True).start()
-        threading.Thread(target=self._pid_loop, daemon=True).start()
         self.after(50, self._pump)
-        self.after(500, self._tick)
+        self.after(1000, self._tick)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._wait_splash()
 
@@ -142,14 +145,38 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.focus_force()
         self.after(300, self.after_first_show)
 
+    def logical_screen(self) -> tuple[int, int]:
+        """Tamanho do ecrã em píxeis lógicos (o CTk multiplica as geometrias pela escala do Windows)."""
+        sc = self._get_window_scaling() or 1.0
+        return int(self.winfo_screenwidth() / sc), int(self.winfo_screenheight() / sc)
+
+    def fit_geometry(self, geo: str) -> str:
+        """Garante que a janela cabe no ecrã e fica visível (monitor trocado, escala mudou, geometria antiga)."""
+        import re
+
+        sw, sh = self.logical_screen()
+        sc = self._get_window_scaling() or 1.0
+        m = re.match(r"^(\d+)x(\d+)(?:([+-]-?\d+)([+-]-?\d+))?$", geo.strip())
+        if not m:
+            return ""
+        w, h = int(m.group(1)), int(m.group(2))
+        w = max(MIN_W, min(w, sw - 20))
+        h = max(MIN_H, min(h, sh - 60))
+        x = int(m.group(3)) if m.group(3) else (self.winfo_screenwidth() - int(w * sc)) // 2
+        y = int(m.group(4)) if m.group(4) else 20
+        x = max(0, min(x, self.winfo_screenwidth() - int(w * sc)))
+        y = max(0, min(y, self.winfo_screenheight() - int(h * sc) - 40))
+        return "%dx%d+%d+%d" % (w, h, x, y)
+
     def apply_window_state(self):
         st = self.cfg.window_state
-        w = min(1360, max(1100, self.winfo_screenwidth() - 120))
-        h = min(840, max(680, self.winfo_screenheight() - 140))
-        geo = "%dx%d+%d+%d" % (w, h, max((self.winfo_screenwidth() - w) // 2, 0), 20)
+        sw, sh = self.logical_screen()
+        w = min(1360, max(MIN_W, sw - 120))
+        h = min(840, max(MIN_H, sh - 140))
+        geo = "%dx%d" % (w, h)
         if st == "remember" and self.cfg.win_geometry:
             geo = self.cfg.win_geometry
-        self.geometry(geo)
+        self.geometry(self.fit_geometry(geo) or self.fit_geometry("%dx%d" % (w, h)))
         zoom = st == "maximized" or (st == "remember" and self.cfg.win_zoomed)
         if zoom:
             self.after(60, self.maximize)
@@ -170,9 +197,9 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
     def _ensure_big(self):
         try:
             if self.winfo_width() < self.winfo_screenwidth() * 0.9 and os.name != "nt" and not self.attributes("-zoomed"):
-                self.geometry("%dx%d+0+0" % (self.winfo_screenwidth(), self.winfo_screenheight() - 40))
+                self.geometry("%dx%d+0+0" % (self.logical_screen()[0], self.logical_screen()[1] - 40))
             elif self.winfo_width() < self.winfo_screenwidth() * 0.9 and os.name != "nt":
-                self.geometry("%dx%d+0+0" % (self.winfo_screenwidth(), self.winfo_screenheight() - 40))
+                self.geometry("%dx%d+0+0" % (self.logical_screen()[0], self.logical_screen()[1] - 40))
         except tk.TclError:
             pass
 
@@ -194,6 +221,10 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             log.exception("icon")
 
     # ------------------------------------------------------------------ utilitários
+    def report_callback_exception(self, exc, val, tb):
+        """Erros nos callbacks do Tk vão para o registo (e não só para a consola que o .exe não tem)."""
+        log.error("Tk callback", exc_info=(exc, val, tb))
+
     def post(self, fn):
         self._ui_q.put(fn)
 
@@ -292,6 +323,25 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         finally:
             self._building = False
 
+    def logical_width(self) -> int:
+        return int(self.winfo_width() / (self._get_window_scaling() or 1.0))
+
+    def adapt_topbar(self):
+        """Barra de cima compacta quando a janela é estreita: separadores só com ícone e botões sem texto."""
+        try:
+            lw = self.logical_width()
+            if lw <= 1:
+                return
+            level = 0 if lw >= 1180 else (1 if lw >= 1000 else 2)
+            if level == getattr(self, "_tb_level", None):
+                return
+            self._tb_level = level
+            self.tabbar.set_level(level)
+            self.render_status()
+            self.apply_mirror_visibility()
+        except tk.TclError:
+            pass
+
     def _build_tab_right(self):
         r = self.tabbar.right
         self.chip = ctk.CTkButton(r, text="", height=32, corner_radius=16, fg_color=th.SURFACE2, hover_color=th.RAISED,
@@ -325,6 +375,13 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.on_page_shown(pid)
 
     def on_page_shown(self, pid: str):
+        self._wake.set()  # o nível do logcat depende do separador
+        if pid == "apps":
+            self._versions_due = 0.0
+            self._wake.set()
+        elif pid == "device":
+            self._live_due = 0.0
+            self._wake.set()
         if pid == "errors":
             self.render_log_header()
             if self._alert_title:
@@ -397,13 +454,24 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.toast(T("msg.on_top_on" if self.cfg.always_on_top else "msg.on_top_off"), "info", 3)
 
     # ------------------------------------------------------------------ monitor do telemóvel
+    # Regra: parado = quase 0 % de CPU. Só `adb devices` corre sempre (3 s; 10 s com a janela minimizada).
+    # O resto só corre quando o separador que o mostra está aberto, e com ritmos lentos.
+    POLL_SEC, POLL_SEC_HIDDEN = 3.0, 10.0
+    VERSIONS_SEC, LIVE_SEC, PIDS_SEC, ORIENT_SEC = 30.0, 8.0, 15.0, 5.0
+
+    def _poll_interval(self) -> float:
+        try:
+            return self.POLL_SEC_HIDDEN if self.state() == "iconic" else self.POLL_SEC
+        except Exception:
+            return self.POLL_SEC
+
     def _monitor_loop(self):
         while not self._stop.is_set():
             try:
                 self._poll_once()
             except Exception:
                 log.exception("monitor")
-            self._wake.wait(2.0)
+            self._wake.wait(self._poll_interval())
             self._wake.clear()
 
     def choose_device(self, devices: list[Device]) -> Device | None:
@@ -418,59 +486,75 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         info = live = mem = None
         orient = None
         self.adb.set_serial(dev.serial if dev else None)
-        if dev and dev.ready and not (self.dev_info.get("serial") == dev.serial and self.dev_info.get("name")):
+        ready = bool(dev and dev.ready)
+        if ready and not (self.dev_info.get("serial") == dev.serial and self.dev_info.get("name")):
             info = self.adb.device_info(dev.model)
             info["serial"] = dev.serial
         now = time.time()
-        if dev and dev.ready and now >= self._live_due:
-            self._live_due = now + (3 if self.page == "device" else 12)
+        page = self.page
+        if ready and page == "device" and now >= self._live_due:  # gráficos só com o separador visível
+            self._live_due = now + self.LIVE_SEC
             live = self.adb.live_status()
             mem = self.adb.meminfo()
         versions = None
-        if dev and dev.ready and now >= self._versions_due:
-            self._versions_due = now + 10
+        if ready and page == "apps" and now >= self._versions_due:
+            self._versions_due = now + self.VERSIONS_SEC
             versions = {e.package: self.adb.package_info(e.package) for e in list(self.cfg.apps)}
-        if dev and dev.ready and self.mirror_wanted():
+        pids = None
+        e = self.selected_entry()
+        if ready and e and now >= self._pids_due:
+            self._pids_due = now + self.PIDS_SEC
+            pids = (e.package, self.adb.pids(e.package))
+        if ready and self.mirror_embedded_active() and now >= self._orient_due:
+            self._orient_due = now + self.ORIENT_SEC
             orient = self.adb.orientation()
-        self.post(lambda: self._on_poll(dev, devices, err, info, versions, live, mem, orient))
+        self.post(lambda: self._on_poll(dev, devices, err, info, versions, live, mem, orient, pids))
 
-    def _on_poll(self, dev, devices, err, info, versions, live, mem, orient):
+    def _on_poll(self, dev, devices, err, info, versions, live, mem, orient, pids=None):
         was_ready = self.device_ready
         self.device, self.adb_error, self.devices = dev, err, devices
         self.device_ready = bool(dev and dev.ready)
+        changed_status = False
+        cards_changed_running = False
         if info:
             self.dev_info = info
+            changed_status = True
+        if pids:
+            pkg, pset = pids
+            if pset:
+                self.pids.update(pset)
+            if (pkg in self.running_pkgs) != bool(pset):
+                (self.running_pkgs.add if pset else self.running_pkgs.discard)(pkg)
+                cards_changed_running = True
         if live is not None:
             self.live = live
         if mem is not None:
             self.mem = mem
             self.on_live_sample(live, mem)
-        if versions is not None:
+        cards_changed = cards_changed_running
+        if versions is not None and versions != {k: self.pkg_info.get(k) for k in versions}:
             self.pkg_info.update(versions)
+            cards_changed = True
         sig = (err, dev.serial if dev else "", dev.state if dev else "", self.dev_info.get("name"), len(devices))
-        if sig != self._status_sig or versions is not None or live is not None:
+        sig_changed = sig != self._status_sig
+        self._status_sig = sig
+        if sig_changed or changed_status:
             self.render_status()
+            cards_changed = True
+        if cards_changed:
             self.refresh_cards()
             self.render_checklist()
+        if live is not None or mem is not None or sig_changed:
             self.render_device()
         self.ensure_logcat()
         self.on_orientation(orient)
         if self.device_ready and not was_ready:
+            self._versions_due = 0.0
+            self._pids_due = 0.0
             self.on_device_connected()
+            self._wake.set()
         elif was_ready and not self.device_ready:
             self.on_device_lost()
-
-    def _pid_loop(self):
-        while not self._stop.is_set():
-            e = self.selected_entry()
-            if e and self.device_ready:
-                try:
-                    p = self.adb.pids(e.package)
-                    if p:
-                        self.pids.update(p)
-                except Exception:
-                    pass
-            self._stop.wait(1.2)
 
     # ------------------------------------------------------------------ estado (cabeçalho)
     def status_summary(self):
@@ -503,7 +587,10 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         col, title, hint = self.status_summary()
         n = len([x for x in self.devices if x.ready])
         extra = " (%d)" % n if n > 1 else ""
-        self.chip.configure(text="  " + title + extra, text_color=th.TEXT)
+        lvl = getattr(self, "_tb_level", 0)
+        short = title if lvl == 0 else (title[:16] + "…" if len(title) > 17 else title)
+        self.chip.configure(text="" if lvl == 2 else "  " + short + extra, text_color=th.TEXT,
+                            width=32 if lvl == 2 else 0)
         dot = {th.OK: "ok", th.WARN: "warn", th.ERR: "err"}.get(col, "muted")
         self.chip.configure(image=icons.icon("phone", dot, 15))
         self.render_mirror_state()
@@ -527,7 +614,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         except Exception:
             log.exception("log")
         if not self._stop.is_set():
-            self.after(80, self._pump)
+            self.after(100, self._pump)
 
     def _tick(self):
         try:
@@ -536,7 +623,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         except Exception:
             log.exception("tick")
         if not self._stop.is_set():
-            self.after(500, self._tick)
+            self.after(1000, self._tick)
 
     def refresh_now(self):
         self.toast(T("msg.refreshing"), "info", 2)
@@ -562,9 +649,16 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
 
 
 def setup_logging():
+    """Registo rotativo em %APPDATA%\\APKit\\logs\\apkit.log (3 x 512 kB) + erros do Tk."""
     try:
-        logging.basicConfig(filename=str(paths.log_file()), level=logging.INFO,
-                            format="%(asctime)s %(levelname)s %(message)s", encoding="utf-8")
+        from logging.handlers import RotatingFileHandler
+
+        h = RotatingFileHandler(str(paths.log_file()), maxBytes=512 * 1024, backupCount=2, encoding="utf-8")
+        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(threadName)s %(message)s"))
+        root = logging.getLogger()
+        root.setLevel(logging.INFO)
+        if not any(isinstance(x, RotatingFileHandler) for x in root.handlers):
+            root.addHandler(h)
     except Exception:
         pass
 
@@ -572,5 +666,8 @@ def setup_logging():
 def main():
     setup_logging()
     log.info("APKit %s a arrancar", __version__)
+    import threading as _th
+
+    _th.excepthook = lambda a: log.error("thread %s", getattr(a.thread, "name", "?"), exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
     app = App()
     app.mainloop()
