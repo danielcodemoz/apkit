@@ -479,6 +479,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.tabbar.select(pid if pid != "settings" else "", notify=False)
         self.gear.configure(fg_color=th.accent_soft() if pid == "settings" else th.SURFACE2)
         self.on_page_shown(pid)
+        self.after(40, self.mirror_refresh)  # o ecrã incorporado repinta-se depois de a página mudar
 
     def on_page_shown(self, pid: str):
         self._wake.set()  # o nível do logcat depende do separador

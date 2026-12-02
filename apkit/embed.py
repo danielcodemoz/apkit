@@ -242,6 +242,17 @@ class Win32:
         if self.ok and hwnd:
             self._set(hwnd, GWL_STYLE, self._get(hwnd, GWL_STYLE) | WS_CLIPCHILDREN)
 
+    def clip_ancestors(self, hwnd: int) -> int:
+        """WS_CLIPCHILDREN em todos os ascendentes do frame do ecrã (até à janela de topo): quando o Tk repinta a página ou
+        o tema, não pinta por cima da janela do scrcpy (ficava um rectângulo em branco). Devolve quantos tocou."""
+        n = 0
+        p = self.parent_of(hwnd) if self.ok and hwnd else 0
+        while p and n < 16:
+            self.add_clipchildren(p)
+            n += 1
+            p = self.parent_of(p)
+        return n
+
     # -- erros e diagnóstico -------------------------------------------------------
     @staticmethod
     def err() -> int:

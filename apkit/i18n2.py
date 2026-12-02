@@ -260,6 +260,7 @@ N.update({
     "mir.tips": ("• Liga o telemóvel por USB e activa a depuração USB\n• Ctrl+M mostra ou esconde esta coluna\n• O ecrã abre sozinho quando liga o telemóvel (Definições)", "• Connect the phone by USB and turn on USB debugging\n• Ctrl+M shows or hides this column\n• The screen opens by itself when the phone connects (Settings)"),
     "mir.cancel_btn": ("Cancelar", "Cancel"),
     "mir.retry_again": ("Tentar de novo", "Try again"),
+    "mir.paused": ("Ecrã em pausa enquanto o diálogo está aberto", "Screen paused while the dialog is open"),
     "mir.fs_exit": ("Sair do ecrã inteiro (Esc / F11)", "Exit full screen (Esc / F11)"),
     "msg.fs_failed": ("Não consegui abrir o ecrã inteiro; o ecrã continua na coluna.", "Could not open full screen; the screen stays in the column."),
     "mir.exit_nomsg": ("O scrcpy fechou sem dar uma mensagem de erro (código {code}, {secs} s depois de arrancar), mesmo depois de várias tentativas. Desbloqueia o telemóvel, confirma a depuração USB e tenta de novo; se continuar, exporta o Diagnóstico.",

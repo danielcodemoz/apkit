@@ -285,6 +285,9 @@ class MirrorSession:
             self.aspect = (vw, vh)  # a proporção exacta do vídeo (sem barras pretas dentro da janela)
         host = self._host_hwnd()
         self._root = self.win.root_of(host) if host else 0
+        if host:
+            self.win.clip_ancestors(host)
+            self.win.add_clipchildren(host)
         log.info("mirror: janela do scrcpy encontrada: %s | anfitrião=%#x raiz=%#x | %s", self.win.snapshot(info.hwnd), host,
                  self._root, self.win.dpi_info(host) if host else "")
         self._next_method()
@@ -556,6 +559,10 @@ class MirrorSession:
         self.sync(self.visible, force=True)
         if self.visible:
             self.win.redraw(self.hwnd)
+
+    def refresh_visible(self, visible: bool) -> None:
+        self.visible = visible
+        self.refresh()
 
     def focus(self) -> None:
         if self.state == "embedded" and self.hwnd:

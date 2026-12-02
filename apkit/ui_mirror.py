@@ -190,6 +190,7 @@ class MirrorMixin:
             self.thumb_lbl.configure(image=self._thumb)
         self.bind("<Configure>", self._on_root_configure, add="+")
         self.bind("<Configure>", self.on_root_moved, add="+")
+        self.bind("<Map>", lambda e: e.widget is self and self.after(80, self.mirror_refresh), add="+")
 
     def _build_empty_state(self):
         """Dentro da moldura do telemóvel, enquanto o ecrã está fechado: estado vazio útil com o botão grande «Abrir ecrã»."""
@@ -249,6 +250,7 @@ class MirrorMixin:
                 self.cap_canvas.configure(bg=th.pick(th.MIRROR_BG))
         except tk.TclError:
             pass
+        self.after(60, self.mirror_refresh)  # o tema repinta o anfitrião: o scrcpy repinta-se por cima
 
     def _on_root_configure(self, e):
         if e.widget is not self or not hasattr(self, "mcol"):
@@ -506,7 +508,15 @@ class MirrorMixin:
                     if s.method == "capture":
                         self.draw_capture(s)
                     else:
-                        s.sync(self.overlay_visible())
+                        vis = self.overlay_visible()
+                        if vis != getattr(self, "_last_vis", True):
+                            self._last_vis = vis
+                            self._pause_note(not vis and s.hide_for_overlay() and self.state() != "iconic")
+                            s.sync(vis)
+                            if vis:
+                                s.refresh()  # voltou a ver-se (diálogo fechado): repõe e repinta
+                        else:
+                            s.sync(vis)
                 self.poll_input()
         except Exception:
             log.exception("mirror_loop")
@@ -587,11 +597,15 @@ class MirrorMixin:
         return int(w), int(h)
 
     def overlay_visible(self) -> bool:
-        """O ecrã (janela do scrcpy seguida sobre a coluna) deve estar à vista? Não quando o APKit está minimizado, a coluna
-        está escondida ou há um diálogo aberto (a janela do scrcpy ficaria por cima dele)."""
+        """O ecrã deve estar à vista? Não quando o APKit está minimizado ou a coluna escondida. Nos métodos em que a janela do
+        scrcpy é dona/irmã (sobreposição, SetParent na janela de topo) também não com um diálogo aberto (ficaria por cima
+        dele); com SetParent no frame, a janela é filha da coluna e os diálogos tapam-na como a qualquer widget."""
         try:
             if self.state() == "iconic" or not self.winfo_viewable() or not self.host.winfo_viewable():
                 return False
+            s = self.msession
+            if not (s and s.hide_for_overlay()):
+                return True
             fs = self._fs_win[0] if self._fs_win else None
             for w in self.winfo_children():
                 if isinstance(w, tk.Toplevel) and w is not fs and w.winfo_viewable() and not w.overrideredirect():
@@ -599,6 +613,30 @@ class MirrorMixin:
         except tk.TclError:
             return False
         return True
+
+    def _pause_note(self, show: bool):
+        """Enquanto um diálogo tapa o ecrã, a coluna diz porquê (em vez de ficar um rectângulo em branco)."""
+        try:
+            if show:
+                if getattr(self, "mir_pause", None) is None:
+                    self.mir_pause = tk.Label(self.host, text=T("mir.paused"), bg=th.pick(th.MIRROR_BG), fg=th.pick(th.MUTED),
+                                              justify="center", font=(th.family(), -int(round(14 * self.tk_scale()))), wraplength=200)
+                self.mir_pause.configure(bg=th.pick(th.MIRROR_BG), fg=th.pick(th.MUTED))
+                self.mir_pause.place(relx=0.5, rely=0.5, anchor="center")
+            elif getattr(self, "mir_pause", None) is not None:
+                self.mir_pause.place_forget()
+        except tk.TclError:
+            pass
+
+    def mirror_refresh(self, _e=None):
+        """Mudança de página, tema, restauro da janela ou fecho de um diálogo: repõe e repinta o ecrã incorporado."""
+        s = self.msession
+        if s is None or s.state != "embedded":
+            return
+        try:
+            s.refresh_visible(self.overlay_visible())
+        except Exception:
+            log.exception("mirror_refresh")
 
     def on_root_moved(self, e=None):
         """O APKit mexeu-se/redimensionou-se: a janela seguida acompanha já (sem esperar pelo ciclo)."""
