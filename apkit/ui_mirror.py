@@ -421,7 +421,10 @@ class MirrorMixin:
             self.render_mirror_state()
             self.toast(T("msg.need_phone"), "err")
             return
-        if not tools.find_tool("scrcpy", refresh=True):
+        cached = tools.find_tool("scrcpy")  # a pesquisa em disco só se repete se o ficheiro em cache desapareceu
+        if not cached or not os.path.isfile(cached):
+            cached = tools.find_tool("scrcpy", refresh=True)
+        if not cached:
             self.m_state = "missing"
             self.render_mirror_state()
             return

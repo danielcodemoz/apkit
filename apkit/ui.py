@@ -179,11 +179,22 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         except Exception:
             log.exception("startup")
         threading.Thread(target=self._monitor_loop, daemon=True).start()
+        threading.Thread(target=self._warm_tools, daemon=True).start()
         self.after(50, self._pump)
         self.after(1000, self._tick)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._prebuild = [p for p in ("device", "errors", "files", "settings") if p not in self.pages]
         self._wait_splash()
+
+    def _warm_tools(self):
+        """Aquece em segundo plano o que a interface precisaria de ir buscar a um subprocesso/disco no 1.º clique (versão do
+        scrcpy na abertura do ecrã e nas Definições, localização do adb/scrcpy)."""
+        try:
+            tools.find_tool("adb")
+            if tools.find_tool("scrcpy"):
+                tools.scrcpy_version()
+        except Exception:
+            log.exception("warm_tools")
 
     def ensure_page(self, pid: str):
         """Constrói a página uma só vez (fica em cache: mudar de separador depois disso só mostra/esconde)."""

@@ -95,6 +95,12 @@ class DeviceMixin:
             self.spark[k] = sp
         btn(b2, T("dev.snapshot"), self.cpu_snapshot, "ghost", "pulse", height=28, size=12).pack(anchor="w", pady=(8, 0))
 
+        self.defer_build(f, [lambda: self._build_device_mid(sc), lambda: self._build_device_tail(sc)])
+        self.register_drop(f)
+        self.render_device()
+
+    def _build_device_mid(self, sc):
+        """Interruptores rápidos e testes/predefinições (construídos logo a seguir ao resto: ver App.defer_build)."""
         # --- interruptores rápidos
         c3, b3 = self._section(sc, T("dev.quick"), "bolt")
         c3.grid(row=1, column=0, sticky="nsew", padx=6, pady=6)
@@ -135,10 +141,8 @@ class DeviceMixin:
             b = btn(pr, T(key), lambda k=key: self.apply_preset(k), "secondary", ic, height=30, size=12)
             pr.add(b)
         label(b4, T("tests.net_note"), 11, color=th.FAINT, wraplength=380, justify="left").pack(anchor="w", pady=(8, 0))
-
-        self.defer_build(f, [lambda: self._build_device_tail(sc)])
-        self.register_drop(f)
-        self.render_device()
+        for c in (c3, c4):
+            self.register_drop(c)
 
     def _build_device_tail(self, sc):
         """Ligação, macros e terminal: abaixo da dobra; construídos logo a seguir ao resto (ver App.defer_build)."""

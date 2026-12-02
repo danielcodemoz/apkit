@@ -34,7 +34,6 @@ class SettingsMixin:
         sc.columnconfigure((0, 1), weight=1, uniform="s")
         self._reflow_job = None
         self._build_theme_section(sc)
-        self._build_window_section(sc)
         sc.bind("<Configure>", lambda e: self._reflow_later(sc))
 
         def part(fn):
@@ -44,7 +43,7 @@ class SettingsMixin:
                 self._reflow(sc)
             return run
 
-        self.defer_build(f, [part(self._build_mirror_section), part(self._build_files_section), part(self._build_system_section)])
+        self.defer_build(f, [part(self._build_window_section), part(self._build_mirror_section), part(self._build_files_section), part(self._build_system_section)])
 
     def _reflow_later(self, sc):
         if self._reflow_job:
@@ -423,6 +422,7 @@ class SettingsMixin:
         self.rebuild_ui("settings")
 
     def pick_storage(self):
+        self.flush_deferred()  # o campo da pasta está numa secção construída em fatias
         d = filedialog.askdirectory(parent=self, title=T("set.storage"), initialdir=str(paths.storage_root().parent))
         if d:
             self.storage_e.delete(0, "end")
@@ -430,9 +430,11 @@ class SettingsMixin:
             self.apply_storage(d)
 
     def save_storage(self):
+        self.flush_deferred()  # o campo da pasta está numa secção construída em fatias
         self.apply_storage(self.storage_e.get().strip())
 
     def apply_storage(self, d: str):
+        self.flush_deferred()  # o campo da pasta está numa secção construída em fatias
         d = os.path.expandvars(os.path.expanduser(d.strip())) if d else ""  # aceita %USERPROFILE%\\... e ~
         if d and (not Path(d).is_absolute() or Path(d).is_file()):
             self.toast(T("msg.storage_bad"), "err", 8)  # um caminho relativo dependia da pasta onde o APKit arrancou
@@ -476,9 +478,16 @@ class SettingsMixin:
         self._row(b, T("set.tools_pref"), lambda p: option(p, [t for _, t in tp], tv, width=210, command=on_pref))
         sm = tools.scrcpy_meta()
         adb_p, scr_p = tools.find_tool("adb"), tools.find_tool("scrcpy")
-        label(b, "adb: %s [%s]\nscrcpy: %s [%s] %s" % (adb_p or "—", tools.tool_source(adb_p) or "—", scr_p or "—",
-                                                       tools.tool_source(scr_p) or "—", tools.scrcpy_version() if scr_p else ""),
-              11, color=th.FAINT, wraplength=360, justify="left").pack(anchor="w", pady=(2, 6))
+        def tools_text(ver):
+            return "adb: %s [%s]\nscrcpy: %s [%s] %s" % (adb_p or "—", tools.tool_source(adb_p) or "—", scr_p or "—",
+                                                        tools.tool_source(scr_p) or "—", ver)
+
+        # a versão do scrcpy vem de um subprocesso: nunca na thread da interface (aparece quando estiver pronta)
+        cached = tools._ver_cache.get(scr_p, None) if scr_p else ""
+        tl = label(b, tools_text(cached or ""), 11, color=th.FAINT, wraplength=360, justify="left")
+        tl.pack(anchor="w", pady=(2, 6))
+        if scr_p and cached is None:
+            self.bg(tools.scrcpy_version, lambda v: tl.winfo_exists() and tl.configure(text=tools_text(v if isinstance(v, str) else "")))
         r3 = Flow(b, gap=th.GAP)
         r3.pack(fill="x", pady=(4, 0))
         r3.add(btn(r3, T("diag.button"), self.export_diagnostic, "secondary", "bug", height=th.H_SM, size=12))

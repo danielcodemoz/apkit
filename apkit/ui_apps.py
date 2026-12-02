@@ -391,19 +391,47 @@ class AppsMixin:
             self._dnd = False
 
     def register_drop(self, w):
+        """Regista `w` e todos os descendentes como alvos de largar ficheiros. Cada `drop_target_register` custa ~3 ms (um
+        separador tem 200+ widgets, os canvas internos do CTk incluídos): faz-se em fatias de ~12, do contentor para as folhas,
+        para o clique/separador responderem logo; as zonas ficam todas activas em menos de meio segundo."""
         if not self._dnd:
             return
-        name = type(w).__name__
-        if not any(s in name for s in ("Textbox", "Entry", "Segmented", "Button", "CheckBox", "Switch", "OptionMenu")):
+        todo, level = [], [w]
+        while level:
+            nxt = []
+            for x in level:
+                name = type(x).__name__
+                if not any(sn in name for sn in ("Textbox", "Entry", "Segmented", "Button", "CheckBox", "Switch", "OptionMenu")):
+                    todo.append(x)
+                try:
+                    nxt.extend(x.winfo_children())
+                except tk.TclError:
+                    pass
+            level = nxt
+        q = getattr(self, "_drop_q", None)
+        if q is None:
+            q = self._drop_q = []
+        starting = not q
+        q.extend(todo)
+        if starting:
+            self.after(1, self._drop_step)
+
+    def _drop_step(self):
+        q = self._drop_q
+        for _ in range(12):
+            if not q:
+                return
+            x = q.pop(0)
             try:
-                w.drop_target_register(DND_FILES)
-                w.dnd_bind("<<Drop>>", self.on_drop)
-                w.dnd_bind("<<DropEnter>>", self.on_drop_enter)
-                w.dnd_bind("<<DropLeave>>", self.on_drop_leave)
+                if x.winfo_exists():
+                    x.drop_target_register(DND_FILES)
+                    x.dnd_bind("<<Drop>>", self.on_drop)
+                    x.dnd_bind("<<DropEnter>>", self.on_drop_enter)
+                    x.dnd_bind("<<DropLeave>>", self.on_drop_leave)
             except Exception:
                 pass
-        for c in w.winfo_children():
-            self.register_drop(c)
+        if q and not self._stop.is_set():
+            self.after(2, self._drop_step)
 
     # -- realce da zona de largar ----------------------------------------------------
     def drop_zone_for(self, widget):
