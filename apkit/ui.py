@@ -94,6 +94,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
     def __init__(self):
         super().__init__()
         self.withdraw()
+        icon.install_ctk_patch()
         icons.refresh()  # imagens de um Tk anterior (testes/reinício na mesma sessão) deixam de existir: repintar do zero
         self.cfg = cfgmod.load_config()
         set_lang(self.cfg.lang)
@@ -303,7 +304,9 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             self._icon_phs = [ImageTk.PhotoImage(icon.make_icon(s)) for s in (16, 24, 32, 48, 64, 128, 256)]
             self.iconphoto(True, *self._icon_phs)
             if os.name == "nt":
-                self.after(250, lambda: self.iconbitmap(default=str(ico)))
+                icon.apply_window_icon(self)  # já: o CTk só põe o ícone azul dele se ainda ninguém chamou iconbitmap
+                self.after(120, lambda: icon.apply_window_icon(self))  # e outra vez depois de a janela existir e de o tema/barra de título mudarem
+                self.after(700, lambda: icon.apply_window_icon(self))
         except Exception:
             log.exception("icon")
 
@@ -893,6 +896,7 @@ def main():
     log.info("APKit %s a arrancar", __version__)
     from . import embed
 
+    icon.install_ctk_patch()
     icon.set_app_id()  # antes de qualquer janela: a barra de tarefas mostra o ícone do APKit, não o do Python
     embed.enable_mixed_dpi_hosting()  # antes de criar a janela: deixa-a hospedar o scrcpy (outro processo) com SetParent
     app = App()

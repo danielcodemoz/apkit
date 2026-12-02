@@ -118,7 +118,7 @@ def ico_sizes(path: str | Path) -> list[int]:
     return [struct.unpack_from("<B", b, 6 + 16 * i)[0] or 256 for i in range(n)]
 
 
-APP_ID = "APKit.DesktopApp.1"  # AppUserModelID: o Windows agrupa a barra de tarefas pelo APKit (e não pelo Python) e usa o nosso ícone
+APP_ID = "APKit.DesktopApp.2"  # AppUserModelID: o Windows agrupa a barra de tarefas pelo APKit (e não pelo Python) e usa o nosso ícone
 
 
 def set_app_id() -> bool:
@@ -133,6 +133,82 @@ def set_app_id() -> bool:
         return ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID) == 0
     except Exception:
         return False
+
+
+# -- ícone da janela ---------------------------------------------------------------------------------------------
+# Causa do «ícone azul» da v0.2.5: o CustomTkinter, 200 ms depois de criar cada janela (CTk e CTkToplevel), põe o SEU ícone
+# azul («CTk») com `iconbitmap(<ico do CTk>)` se ninguém tiver chamado `iconbitmap(<ficheiro>)` antes. O APKit só chamava
+# `iconbitmap(default=...)` aos 250 ms, que só define o ícone-padrão da classe e perde para o ícone que o CTk pôs na janela.
+# Correcção: (1) trocar o método do CTk que põe o ícone azul por um que põe o do APKit, em TODAS as janelas (diálogos e guias
+# incluídos); (2) a janela principal aplica-o logo à cabeça; (3) além do Tk, envia WM_SETICON (pequeno + grande) ao Windows.
+_ico_cache: dict[str, str] = {}
+_hicons: list = []  # mantém os HICON vivos enquanto o programa corre
+
+
+def ico_path() -> str:
+    """Caminho do .ico do APKit (escrito em %APPDATA% na 1.ª vez)."""
+    if "p" not in _ico_cache:
+        from . import paths
+
+        _ico_cache["p"] = str(save_ico(paths.appdata() / "apkit.ico"))
+    return _ico_cache["p"]
+
+
+def _win_set_icon(win, path: str) -> bool:
+    """WM_SETICON pequeno + grande com o tamanho certo para o monitor (DPI). Só Windows."""
+    import ctypes
+    from ctypes import wintypes
+
+    u = ctypes.windll.user32
+    u.GetParent.restype = wintypes.HWND
+    u.LoadImageW.restype = wintypes.HANDLE
+    u.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    u.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    child = win.winfo_id()
+    hwnd = u.GetParent(child) or child  # no Tk a janela de topo é o pai do widget interno
+    ok = False
+    for which, (cx, cy) in ((0, (u.GetSystemMetrics(49), u.GetSystemMetrics(50))), (1, (u.GetSystemMetrics(11), u.GetSystemMetrics(12)))):
+        h = u.LoadImageW(None, path, 1, cx, cy, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+        if h:
+            _hicons.append(h)
+            u.SendMessageW(hwnd, 0x80, which, h)  # WM_SETICON: ICON_SMALL=0 (barra de título), ICON_BIG=1 (barra de tarefas, Alt+Tab)
+            ok = True
+    return ok
+
+
+def apply_window_icon(win) -> bool:
+    """Põe o ícone do APKit numa janela (CTk ou CTkToplevel). Usa o `iconbitmap` do CTk (assim o CTk sabe que já foi chamado)."""
+    import os
+
+    try:
+        path = ico_path()
+        win.iconbitmap(path)
+    except Exception:
+        return False
+    if os.name == "nt":
+        try:
+            _win_set_icon(win, path)
+        except Exception:
+            pass
+    return True
+
+
+def install_ctk_patch() -> bool:
+    """Troca o ícone azul do CustomTkinter pelo do APKit em todas as janelas. Chamar antes de criar a primeira janela."""
+    try:
+        import customtkinter as ctk
+    except Exception:
+        return False
+
+    def _mine(self):
+        try:
+            apply_window_icon(self)
+        except Exception:
+            pass
+
+    for cls in (ctk.CTk, ctk.CTkToplevel):
+        cls._windows_set_titlebar_icon = _mine  # type: ignore[method-assign]
+    return True
 
 
 if __name__ == "__main__":  # python -m apkit.icon build/apkit.ico

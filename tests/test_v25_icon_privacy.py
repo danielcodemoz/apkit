@@ -54,7 +54,7 @@ def test_small_sizes_have_a_bigger_box_and_no_tape():
 
 
 def test_app_user_model_id_is_neutral():
-    assert icon.APP_ID == "APKit.DesktopApp.1"
+    assert icon.APP_ID.startswith("APKit.DesktopApp.")
     assert icon.set_app_id() in (True, False)  # fora do Windows devolve False e não faz nada
 
 
