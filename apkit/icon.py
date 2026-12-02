@@ -11,11 +11,11 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-BG = (11, 110, 103)          # verde-azulado liso (sem degradê: lê-se melhor em pequeno)
+BG = (7, 82, 78)            # verde-azulado escuro e liso (sem degradê): a caixa amarela destaca-se e lê-se em 16 px
 BG_DARK = (8, 84, 79)
 TOP = (255, 214, 51)         # face de cima (clara)
 LEFT = (245, 176, 0)         # face da esquerda
-RIGHT = (196, 118, 0)        # face da direita (escura): contraste forte com as outras duas e com o fundo
+RIGHT = (214, 128, 0)        # face da direita (mais escura): contraste forte com as outras duas e com o fundo
 TAPE = (255, 244, 200)      # fita clara: lê-se como fita-cola sem criar um buraco na caixa
 
 SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)

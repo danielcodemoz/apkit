@@ -87,6 +87,12 @@ g = app._guide
 assert g is not None, "o guia devia abrir sozinho no primeiro arranque"
 snap(g, "g1_cabo")
 shot_app("primeiro_arranque_completo")
+g.close()
+pump(0.6)
+shot_app("primeiro_arranque_vazio")
+print("apps na lista:", len(app.cfg.apps), "| wifi_last:", app.cfg.wifi_last, "| pasta do programa limpa:",
+      not any(root.glob("*.json")))
+g = app.guide_open(0)
 PHONES.append(guide.UsbPhone("22d9", "CPH2669", "oppo"))
 for _ in range(60):
     if app._guide_state == "usb_no_debug":
