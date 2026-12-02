@@ -103,6 +103,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self._toast_job = None
         self._building = False
         self._alert_title = False
+        self._prebuild: list[str] = []
 
         self.init_apps()
         self.init_device()
@@ -129,10 +130,31 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.after(50, self._pump)
         self.after(1000, self._tick)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._prebuild = [p for p in ("device", "errors", "files", "settings") if p not in self.pages]
         self._wait_splash()
+
+    def ensure_page(self, pid: str):
+        """Constrói a página uma só vez (fica em cache: mudar de separador depois disso só mostra/esconde)."""
+        if pid not in self.pages:
+            t0 = time.perf_counter()
+            f = ctk.CTkFrame(self.main, fg_color=th.BG, corner_radius=0)
+            self.pages[pid] = f
+            getattr(self, "build_page_" + pid)(f)
+            log.info("página %s construída em %.0f ms", pid, (time.perf_counter() - t0) * 1000)
+        return self.pages[pid]
 
     def _wait_splash(self):
         sp = self._splash
+        # enquanto o ecrã inicial está à vista, constrói as outras páginas (uma por ciclo): a 1.ª visita a cada
+        # separador deixa de custar 0,2–1 s; o utilizador já está à espera do arranque de qualquer forma
+        if sp and self._prebuild and sp.elapsed < splashmod.DURATION + 8:
+            pid = self._prebuild.pop(0)
+            try:
+                self.ensure_page(pid)
+            except Exception:
+                log.exception("pré-construção de %s", pid)
+            self.after(5, self._wait_splash)
+            return
         if sp and sp.elapsed < splashmod.DURATION:
             self.after(30, self._wait_splash)
             return
@@ -320,8 +342,22 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             self.page = ""
             self.show_page(target)
             self.render_all()
+            if not getattr(self, "_splash", None):  # reconstrução (tema/idioma): refaz as outras páginas em segundo plano
+                self._prebuild = [p for p in ("apps", "device", "errors", "files", "settings") if p not in self.pages]
+                self.after(400, self._idle_prebuild)
         finally:
             self._building = False
+
+    def _idle_prebuild(self):
+        """Uma página por vez, só se a interface estiver parada (sem diálogos nem janela a ser mexida)."""
+        if self._stop.is_set() or not self._prebuild:
+            return
+        try:
+            self.ensure_page(self._prebuild.pop(0))
+        except Exception:
+            log.exception("pré-construção")
+        if self._prebuild:
+            self.after(300, self._idle_prebuild)
 
     def logical_width(self) -> int:
         return int(self.winfo_width() / (self._get_window_scaling() or 1.0))
@@ -362,11 +398,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             return
         for f in self.pages.values():
             f.grid_forget()
-        if pid not in self.pages:
-            f = ctk.CTkFrame(self.main, fg_color=th.BG, corner_radius=0)
-            self.pages[pid] = f
-            getattr(self, "build_page_" + pid)(f)
-        self.pages[pid].grid(row=0, column=0, sticky="nsew")
+        self.ensure_page(pid).grid(row=0, column=0, sticky="nsew")
         self.page = pid
         if pid != "settings":
             self.cfg.last_tab = pid
