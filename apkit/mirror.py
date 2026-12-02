@@ -155,6 +155,13 @@ class MirrorSession:
 
     def start(self) -> None:
         self.out.clear()
+        if self.mode == "embedded" and not self.win.ok and os.environ.get("APKIT_EMBED_CAPTURE"):
+            # (só para QA em Linux/CI) ecrã incorporado por captura, sem scrcpy: exercita a mesma coluna do Windows
+            self.t0 = time.time()
+            self.version = ""
+            self.cmd = []
+            self._start_capture()
+            return
         self._launch(embedded=(self.mode == "embedded" and self.win.ok))
         if self.mode == "embedded" and not self.win.ok:
             self.fell_back = True
@@ -185,6 +192,8 @@ class MirrorSession:
 
     @property
     def alive(self) -> bool:
+        if self.method == "capture" and self.capture is not None:
+            return not self.capture._stop.is_set()
         return bool(self.proc and self.proc.poll() is None)
 
     def _fall_back_to_window(self, reason: str = "") -> None:
@@ -359,7 +368,9 @@ class MirrorSession:
                 if info:
                     self._begin(info)
                 elif time.time() - self.t0 > self.EMBED_TIMEOUT:
-                    self._fall_back_to_window("a janela do scrcpy não apareceu em %.0f s" % self.EMBED_TIMEOUT)
+                    self._rec("scrcpy", False, "a janela do scrcpy não apareceu em %.0f s" % self.EMBED_TIMEOUT)
+                    self.chain = ["capture"]  # sem janela para incorporar: resta a captura de imagens
+                    self._next_method()
         elif self.state == "embedded":
             self._watch_embedded()
         return self.state
