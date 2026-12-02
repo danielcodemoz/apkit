@@ -10,7 +10,7 @@ import threading
 import time
 from collections import deque
 
-from . import embed, tools
+from . import embed, profiles, tools
 
 log = logging.getLogger("apkit")
 
@@ -54,7 +54,7 @@ def video_size_from_log(lines) -> tuple[int, int]:
 
 
 def build_scrcpy_cmd(scrcpy: str, serial: str, title: str, opts: dict, width: int = 0, height: int = 0,
-                     embedded: bool = False, version: str = "", pos: tuple[int, int] = (0, 0)) -> list[str]:
+                     embedded: bool = False, version: str = "", pos: tuple[int, int] = (0, 0), fullscreen: bool = False) -> list[str]:
     """Linha de comandos do scrcpy (função pura, testada). O modo normal (janela própria) usa só as
     opções já provadas na v0.1 (formas curtas, aceites por todas as versões do scrcpy)."""
     cmd = [scrcpy]
@@ -64,6 +64,9 @@ def build_scrcpy_cmd(scrcpy: str, serial: str, title: str, opts: dict, width: in
     if embedded:
         # sem moldura nem barra de título; o tamanho é imposto depois, quando o APKit põe a janela dentro da coluna
         cmd += ["--window-borderless", "--window-x", str(int(pos[0])), "--window-y", str(int(pos[1]))]
+    if fullscreen:
+        # ecrã inteiro NATIVO do scrcpy, no monitor do APKit (a janela nasce nesse monitor e o SDL põe-na em ecrã inteiro)
+        cmd += ["-f", "--window-x", str(int(pos[0])), "--window-y", str(int(pos[1]))]
     ms = int(opts.get("mirror_max_size") or 0)
     if ms > 0:
         cmd += ["-m", str(ms)]
@@ -78,8 +81,11 @@ def build_scrcpy_cmd(scrcpy: str, serial: str, title: str, opts: dict, width: in
         cmd += ["-t"]
     if not opts.get("mirror_audio", False) and _major(version) >= 2:
         cmd += ["--no-audio"]
+    cmd += profiles.scrcpy_video_args(opts, _major(version))  # fps, codec h264, sem buffer, sem «hover»
     if embedded and opts.get("right_click", "menu") == "menu" and _major(version) >= 3:
         cmd += ["--mouse-bind=-hsn"]  # o botão direito fica livre para o menu do APKit
+    if fullscreen and _major(version) >= 2:
+        cmd += ["--shortcut-mod=lsuper"]  # Alt+F não deve tirar o scrcpy do ecrã inteiro (a saída é do APKit: Esc/F11)
     if embedded and _major(version) >= 2:
         # Alt+F (ecrã inteiro) numa janela filha tiraria o scrcpy da coluna; os atalhos passam para a tecla Windows
         cmd += ["--shortcut-mod=lsuper"]

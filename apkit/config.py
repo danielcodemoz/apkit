@@ -35,7 +35,7 @@ SETTING_DEFAULTS: dict = {
     "window_state": "maximized",  # maximized | normal | remember
     "win_geometry": "",
     "win_zoomed": True,
-    "schema": 4,                  # 4 = v0.2.2 (ecrã incorporado por omissão)
+    "schema": 5,                  # 4 = v0.2.2 (ecrã incorporado por omissão); 5 = v0.2.5 (perfis de fluidez)
     "mirror_embed_method": "auto",  # auto | setparent | setparent_root | overlay | capture (o 1.º a tentar; os outros são recuo)
     "mirror_mode": "embedded",    # embedded (o ecrã dentro da coluna do APKit) | window (janela própria do scrcpy)
     "experimental": False,        # mostra as funções experimentais (macros, cópia de dados, rede/idioma por app, inspecção…)
@@ -46,6 +46,9 @@ SETTING_DEFAULTS: dict = {
     "mirror_auto_open": True,     # abre (e volta a incorporar) o ecrã ao ligar o telemóvel
     "mirror_max_size": 1024,
     "mirror_bitrate": "8M",
+    "mirror_fps": 60,             # limite de imagens por segundo (0 = sem limite)
+    "mirror_profile": "equilibrado",  # rapido | equilibrado | qualidade | personalizado
+    "wifi_last": {},              # último telemóvel ligado sem fios: {ip, port, serial, name, ssid}
     "mirror_awake": True,
     "mirror_screen_off": False,
     "mirror_show_touches": False,
@@ -71,7 +74,8 @@ CHOICES = {
     "tools_prefer": ("system", "bundled"),
     "record_method": ("auto", "screenrecord", "scrcpy"),
     "log_level": ("crash", "error", "warn", "info"),
-    "mirror_bitrate": ("2M", "4M", "8M", "16M"),
+    "mirror_bitrate": ("2M", "4M", "6M", "8M", "12M", "16M", "24M"),
+    "mirror_profile": ("rapido", "equilibrado", "qualidade", "personalizado"),
     "last_tab": ("device", "apps", "errors", "files", "settings"),
 }
 
@@ -82,10 +86,11 @@ class Config:
     lang: str = "pt"
     theme: str = "dark"
     theme_accents: dict = field(default_factory=dict)
+    wifi_last: dict = field(default_factory=dict)
     window_state: str = "maximized"
     win_geometry: str = ""
     win_zoomed: bool = True
-    schema: int = 4
+    schema: int = 5
     mirror_mode: str = "embedded"
     mirror_embed_method: str = "auto"
     experimental: bool = False
@@ -96,6 +101,8 @@ class Config:
     show_noise: bool = False
     mirror_max_size: int = 1024
     mirror_bitrate: str = "8M"
+    mirror_fps: int = 60
+    mirror_profile: str = "equilibrado"
     mirror_awake: bool = True
     mirror_screen_off: bool = False
     mirror_show_touches: bool = False
@@ -152,7 +159,10 @@ class Config:
             v = d[k]
             if isinstance(default, dict):
                 ok = isinstance(v, dict)
-                if ok:
+                if ok and k == "wifi_last":
+                    v = {str(a): (int(b) if a == "port" and str(b).isdigit() else str(b)) for a, b in v.items()
+                         if str(a) in ("ip", "port", "serial", "name", "ssid", "gw")}
+                elif ok:
                     v = {str(a): str(b) for a, b in v.items() if str(a) in ("system", *_theme_names()) and str(b) in _accent_names()}
             elif isinstance(default, bool):
                 ok = isinstance(v, bool)
@@ -172,7 +182,12 @@ class Config:
             c.right_click = "menu"
         if int(d.get("schema", 1) or 1) < 4:  # v0.2.2: o ecrã deve estar incorporado na janela do APKit
             c.mirror_mode, c.mirror_auto_open = "embedded", True
-        c.schema = 4
+        if int(d.get("schema", 1) or 1) < 5:  # v0.2.5: perfil «Equilibrado» (60 fps, 1024 px, 8M) por omissão
+            from . import profiles
+            profiles.apply_profile(c, profiles.DEFAULT)
+        if not 0 <= c.mirror_fps <= 240:
+            c.mirror_fps = SETTING_DEFAULTS["mirror_fps"]
+        c.schema = 5
         if not 0 <= c.mirror_max_size <= 8192:  # 0 = tamanho original; o resto não é um valor válido do scrcpy
             c.mirror_max_size = SETTING_DEFAULTS["mirror_max_size"]
         apps, seen = [], set()
