@@ -436,6 +436,11 @@ class Adb:
                 raise AdbError("device", r.text)
         return items
 
+    def is_dir(self, path: str) -> bool:
+        """True se `path` é uma pasta (segue ligações simbólicas, ex.: /sdcard -> /storage/self/primary)."""
+        r = self.sh("[ -d %s ] && echo DIR" % q(path), timeout=8)
+        return r.ok and "DIR" in r.out
+
     def remove(self, path: str, recursive: bool = False) -> tuple[bool, str]:
         r = self.sh("rm %s%s 2>&1" % ("-rf " if recursive else "-f ", q(path)), timeout=30)
         return r.ok and "denied" not in r.out.lower() and "No such" not in r.out, r.text
@@ -450,7 +455,7 @@ class Adb:
 
     def pull_remote(self, remote: str, folder: str = "Ficheiros") -> Path:
         """Copia um ficheiro/pasta do telemóvel para Downloads\\APKit\\<folder>\\ (mantém o nome)."""
-        name = remote.rstrip("/").rsplit("/", 1)[-1] or "raiz"
+        name = paths.safe_dirname(remote.rstrip("/").rsplit("/", 1)[-1] or "raiz")  # `:`/`?` são válidos no Android, não no Windows
         dest = paths.app_dir(folder) / name
         return self.pull_to(remote.rstrip("/"), dest, timeout=900)
 
