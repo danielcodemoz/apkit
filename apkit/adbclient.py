@@ -397,6 +397,17 @@ class Adb:
         self.shell("rm", "-f", remote, timeout=8)
         return "rc=0" in r2.out, r2.text
 
+    def quick_state(self) -> dict:
+        cmd = ("settings get global airplane_mode_on; settings get system show_touches; "
+               "settings get system accelerometer_rotation; settings get global wifi_on; settings get global mobile_data; "
+               "settings get global stay_on_while_plugged_in; cmd uimode night; settings get system font_scale")
+        r = self.sh(cmd, timeout=15)
+        return parsers.parse_quick_state(r.out) if r.ok else {}
+
+    def cpu_stat(self):
+        r = self.shell("cat", "/proc/stat", timeout=8)
+        return parsers.parse_cpu_stat(r.out) if r.ok else None
+
     # -- ficheiros do telemóvel -------------------------------------------------
     def list_dir(self, path: str) -> list[parsers.RemoteFile]:
         r = self.sh("ls -la '%s/' 2>&1" % path.rstrip("/").replace("'", "'\\''"), timeout=15)

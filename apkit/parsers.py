@@ -803,3 +803,23 @@ def fit_aspect(avail_w: int, avail_h: int, dev_w: int, dev_h: int) -> tuple[int,
         return max(avail_w, 1), max(avail_h, 1)
     s = min(avail_w / dev_w, avail_h / dev_h)
     return max(int(dev_w * s), 1), max(int(dev_h * s), 1)
+
+
+def parse_quick_state(output: str) -> dict:
+    """Saída de `settings get ...` (8 linhas, ver Adb.quick_state) -> estados dos interruptores rápidos."""
+    lines = [x.strip() for x in output.splitlines()]
+    lines += [""] * (8 - len(lines))
+
+    def b(v: str) -> bool | None:
+        return None if v in ("", "null") else v not in ("0", "false")
+
+    night = lines[6].lower()
+    try:
+        fs = float(lines[7])
+    except ValueError:
+        fs = 1.0
+    return {
+        "airplane": b(lines[0]), "touches": b(lines[1]), "autorotate": b(lines[2]), "wifi": b(lines[3]),
+        "data": b(lines[4]), "awake": (lines[5] not in ("", "0", "null")), "dark": ("yes" in night) if night else None,
+        "font_scale": fs,
+    }

@@ -39,6 +39,11 @@ def build_scrcpy_cmd(scrcpy: str, serial: str, title: str, opts: dict, width: in
         cmd += ["--show-touches"]
     if not opts.get("mirror_audio", False):
         cmd += ["--no-audio"]
+    if opts.get("right_click", "menu") == "menu":
+        # o botão direito fica livre para o menu do APKit (o do meio continua a ser Início)
+        cmd += ["--mouse-bind=-hsn"]
+    if opts.get("always_on_top"):
+        cmd += ["--always-on-top"]
     return cmd
 
 
@@ -125,6 +130,14 @@ class MirrorSession:
     def fit(self, w: int, h: int) -> None:
         if self.state == "embedded":
             self.win.resize(self.hwnd, w, h)
+
+    def rehost(self, frame) -> bool:
+        """Muda a janela do scrcpy para outro frame (ecrã inteiro)."""
+        if self.state != "embedded":
+            return False
+        self.host = frame
+        frame.update_idletasks()
+        return self.win.embed(self.hwnd, frame.winfo_id(), frame.winfo_width(), frame.winfo_height())
 
     def focus(self) -> None:
         if self.state == "embedded":

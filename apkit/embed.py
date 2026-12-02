@@ -70,6 +70,9 @@ class Win32:
         u.ShowWindow.argtypes = [H, ctypes.c_int]
         u.GetWindowThreadProcessId.argtypes = [H, ctypes.POINTER(wintypes.DWORD)]
         u.GetWindowThreadProcessId.restype = wintypes.DWORD
+        u.WindowFromPoint.argtypes = [wintypes.POINT]
+        u.WindowFromPoint.restype = H
+        u.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
         u.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
         u.SetFocus.argtypes = [H]
         u.SetFocus.restype = H
@@ -104,6 +107,22 @@ class Win32:
         if not self.ok or not child:
             return False
         return bool(self.u.SetWindowPos(child, None, 0, 0, max(w, 1), max(h, 1), SWP_NOZORDER | SWP_NOACTIVATE))
+
+    def cursor_pos(self) -> tuple[int, int]:
+        from ctypes import wintypes
+
+        pt = wintypes.POINT()
+        self.u.GetCursorPos(ctypes.byref(pt))
+        return pt.x, pt.y
+
+    def window_at(self, x: int, y: int) -> int:
+        from ctypes import wintypes
+
+        return self.u.WindowFromPoint(wintypes.POINT(int(x), int(y))) or 0
+
+    def right_button_down(self) -> bool:
+        self.u.GetAsyncKeyState.restype = ctypes.c_short
+        return bool(self.u.GetAsyncKeyState(0x02) & 0x8000)
 
     def hide(self, child: int) -> None:
         if self.ok and child:

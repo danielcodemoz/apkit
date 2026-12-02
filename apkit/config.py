@@ -31,7 +31,7 @@ def default_apps() -> list[AppEntry]:
 SETTING_DEFAULTS: dict = {
     "lang": "pt",
     "theme": "dark",              # system | dark | light | pastel | midnight | graphite | sepia | contrast
-    "accent": "",                 # vazio = o do tema
+    "theme_accents": {},          # tema -> acento escolhido (vazio = o do tema)
     "window_state": "maximized",  # maximized | normal | remember
     "win_geometry": "",
     "win_zoomed": True,
@@ -71,7 +71,7 @@ class Config:
     apps: list[AppEntry] = field(default_factory=default_apps)
     lang: str = "pt"
     theme: str = "dark"
-    accent: str = ""
+    theme_accents: dict = field(default_factory=dict)
     window_state: str = "maximized"
     win_geometry: str = ""
     win_zoomed: bool = True
@@ -101,11 +101,20 @@ class Config:
                 return a
         return None
 
+    def accent_for(self, theme: str) -> str:
+        return str(self.theme_accents.get(theme, ""))
+
+    def set_accent(self, theme: str, accent: str) -> None:
+        if accent:
+            self.theme_accents[theme] = accent
+        else:
+            self.theme_accents.pop(theme, None)
+
     def reset_settings(self) -> None:
         """Volta às predefinições (mantém a lista de apps e a app seleccionada)."""
         keep = {"selected": self.selected}
         for k, v in SETTING_DEFAULTS.items():
-            setattr(self, k, v)
+            setattr(self, k, dict(v) if isinstance(v, dict) else v)
         for k, v in keep.items():
             setattr(self, k, v)
 
@@ -122,7 +131,11 @@ class Config:
             if k not in d:
                 continue
             v = d[k]
-            if isinstance(default, bool):
+            if isinstance(default, dict):
+                ok = isinstance(v, dict)
+                if ok:
+                    v = {str(a): str(b) for a, b in v.items() if str(a) in ("system", *_theme_names()) and str(b) in _accent_names()}
+            elif isinstance(default, bool):
                 ok = isinstance(v, bool)
             elif isinstance(default, int):
                 ok = isinstance(v, int) and not isinstance(v, bool)
@@ -132,8 +145,6 @@ class Config:
                 setattr(c, k, v)
         if c.theme != "system" and c.theme not in _theme_names():
             c.theme = "dark"
-        if c.accent and c.accent not in _accent_names():
-            c.accent = ""
         c.log_max_lines = max(500, min(c.log_max_lines, 50000))
         apps = []
         for a in d.get("apps", []):
