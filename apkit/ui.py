@@ -193,6 +193,10 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         except Exception:
             log.exception("icon")
 
+    def report_callback_exception(self, exc, val, tb):
+        """Erros dentro de callbacks do Tk: vão para o apkit.log (o stderr não existe no .exe sem consola)."""
+        log.error("excepção num callback da interface", exc_info=(exc, val, tb))
+
     # ------------------------------------------------------------------ utilitários
     def post(self, fn):
         self._ui_q.put(fn)
@@ -566,11 +570,25 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
 
 
 def setup_logging():
+    """apkit.log com rotação (1 MB x 3: um erro repetido a cada 2 s enchia o disco) e excepções não tratadas registadas
+    (no .exe sem consola o stderr não existe e os erros dos callbacks do Tk perdiam-se em silêncio)."""
     try:
-        logging.basicConfig(filename=str(paths.log_file()), level=logging.INFO,
-                            format="%(asctime)s %(levelname)s %(message)s", encoding="utf-8")
+        from logging.handlers import RotatingFileHandler
+
+        root = logging.getLogger()
+        if not any(isinstance(h, RotatingFileHandler) for h in root.handlers):
+            h = RotatingFileHandler(str(paths.log_file()), maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+            h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+            root.addHandler(h)
+        root.setLevel(logging.INFO)
     except Exception:
         pass
+
+    def hook(t, v, tb):
+        log.error("excepção não tratada", exc_info=(t, v, tb))
+
+    sys.excepthook = hook
+    threading.excepthook = lambda a: hook(a.exc_type, a.exc_value, a.exc_traceback)
 
 
 def main():

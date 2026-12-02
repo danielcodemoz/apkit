@@ -121,6 +121,15 @@ def bug_bundle(adb, *, app_name: str, package: str, report_text: str, rows: list
     Devolve (caminho, avisos). Cada parte que falhar é registada nos avisos, sem falhar o resto."""
     warns: list[str] = []
     tmp = paths.tmp_dir() / ("bundle_%d.zip" % int(time.time() * 1000))
+    try:
+        _write_bundle(adb, tmp, warns, app_name, package, report_text, rows, device_text, video, screenshot)
+    except BaseException:
+        tmp.unlink(missing_ok=True)  # não deixar um ZIP a meio na pasta temporária
+        raise
+    return paths.store(tmp, paths.out_file(app_name, "bugreport", "zip")), warns
+
+
+def _write_bundle(adb, tmp, warns, app_name, package, report_text, rows, device_text, video, screenshot) -> None:
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("LEIA-ME.txt", "Pacote de diagnóstico do APKit %s\nApp: %s (%s)\nGerado: %s\n"
                    % (__version__, app_name, package, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
@@ -146,9 +155,8 @@ def bug_bundle(adb, *, app_name: str, package: str, report_text: str, rows: list
                 z.writestr("captura.png", adb.screencap_bytes())
             except Exception:
                 warns.append("captura")
-        if video and Path(video).is_file():
-            z.write(video, "video" + Path(video).suffix)
-    return paths.store(tmp, paths.out_file(app_name, "bugreport", "zip")), warns
+        if video and Path(video).is_file():  # o vídeo já está comprimido: ZIP_STORED poupa tempo e CPU
+            z.write(video, "video" + Path(video).suffix, compress_type=zipfile.ZIP_STORED)
 
 
 def device_summary(info: dict, live: dict | None = None, mem: dict | None = None) -> str:

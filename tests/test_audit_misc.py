@@ -88,3 +88,46 @@ def test_bundle_paths_follow_what_was_really_extracted(env, monkeypatch):
         assert all(Path(a).is_file() for a in plan.apks)
     finally:
         plan.cleanup()
+
+
+def test_setup_logging_rotates_and_logs_uncaught_exceptions(env):
+    import logging
+    import logging.handlers
+    import sys
+    import threading
+
+    from apkit import ui
+
+    root = logging.getLogger()
+    before = list(root.handlers)
+    old_hook, old_thook = sys.excepthook, threading.excepthook
+    try:
+        ui.setup_logging()
+        ui.setup_logging()  # idempotente: um só handler
+        mine = [h for h in root.handlers if isinstance(h, logging.handlers.RotatingFileHandler)]
+        assert len(mine) == 1 and mine[0].maxBytes == 1_000_000 and mine[0].backupCount == 2
+        try:
+            raise RuntimeError("falha-de-teste")
+        except RuntimeError:
+            sys.excepthook(*sys.exc_info())
+        for h in mine:
+            h.flush()
+        assert "falha-de-teste" in paths.log_file().read_text(encoding="utf-8")
+    finally:
+        for h in list(root.handlers):
+            if h not in before:
+                root.removeHandler(h)
+                h.close()
+        sys.excepthook, threading.excepthook = old_hook, old_thook
+
+
+def test_bug_bundle_failure_leaves_no_partial_zip(env):
+    from apkit import exports
+
+    class Boom:
+        def run(self, *a, **k):
+            raise RuntimeError("adb caiu")
+
+    with pytest.raises(RuntimeError):
+        exports.bug_bundle(Boom(), app_name="X", package="", report_text="r", rows=[], device_text="d", screenshot=False)
+    assert not list(paths.tmp_dir().glob("bundle_*.zip"))
