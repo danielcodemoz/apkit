@@ -4,7 +4,7 @@ import pytest
 from apkit import parsers as P
 from tests.ui_helpers import close_app, make_app, needs_x, pump, wait_until
 
-PKG = "com.meupredio.app"
+PKG = "com.example.alpha"
 TS = "12-02 14:01:32.123"
 
 

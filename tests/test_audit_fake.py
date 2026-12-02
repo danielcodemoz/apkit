@@ -22,7 +22,7 @@ def adb(tmp_path, monkeypatch):
 
     tools._cache.clear()
     a = Adb()
-    a.set_serial("a356d0bb")
+    a.set_serial("0a1b2c3d")
     return a
 
 

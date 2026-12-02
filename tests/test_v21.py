@@ -46,7 +46,7 @@ def test_diagnostic_collect_without_ui(tmp_path, monkeypatch):
     paths.scrcpy_log_file().write_text("ERROR: boom\n", encoding="utf-8")
     files = diagnostics.collect(Adb(), {"Janela": "1x1"})
     assert "ERROR: boom" in files["scrcpy_ultimo.log"] and "Janela: 1x1" in files["sistema.txt"]
-    assert "scrcpy 5.0.1" in files["ferramentas.txt"] and "a356d0bb" in files["adb_devices.txt"]
+    assert "scrcpy 5.0.1" in files["ferramentas.txt"] and "0a1b2c3d" in files["adb_devices.txt"]
     z = diagnostics.build(Adb())
     assert zipfile.is_zipfile(z)
 

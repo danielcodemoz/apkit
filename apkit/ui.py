@@ -17,6 +17,7 @@ from . import theme as th
 from .adbclient import Adb
 from .i18n import T, get_lang, set_lang
 from .parsers import Device
+from .lagmeter import LagMeter
 from .ui_apps import AppsMixin
 from .ui_device import DeviceMixin
 from .ui_errors import ErrorsMixin
@@ -119,6 +120,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.pkg_info: dict = {}
         self.apk_info: dict = {}
         self.busy: dict[str, str] = {}
+        self.lag = LagMeter()
         self._versions_due = 0.0
         self._live_due = 0.0
         self._pids_due = 0.0
@@ -420,8 +422,8 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         if self._stop.is_set() or not self._prebuild:
             return
         idle = time.time() - getattr(self, "_last_input", 0.0)
-        if idle < 1.0:
-            self.after(400, self._idle_prebuild)
+        if idle < 1.0 or self.msession is not None:  # com o ecrã do telemóvel aberto não se constrói nada em segundo plano (engasga o vídeo)
+            self.after(400 if self.msession is None else 2000, self._idle_prebuild)
             return
         try:
             self.ensure_page(self._prebuild.pop(0))
@@ -699,7 +701,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         now = time.time()
         page = self.page
         if ready and page == "device" and now >= self._live_due:  # gráficos só com o separador visível
-            self._live_due = now + self.LIVE_SEC
+            self._live_due = now + (self.LIVE_SEC * 2 if self.msession is not None else self.LIVE_SEC)
             live = self.adb.live_status()
             mem = self.adb.meminfo()
         versions = None
@@ -811,6 +813,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         # enquanto o diálogo estivesse aberto (ex.: o interruptor de permissões nunca recebia o resultado).
         if not self._stop.is_set():
             self.after(100, self._pump)
+        self.lag.sample(self.msession is not None, self.page)
         try:
             for _ in range(60):
                 fn = self._ui_q.get_nowait()

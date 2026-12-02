@@ -19,12 +19,8 @@ class AppEntry:
 
 
 def default_apps() -> list[AppEntry]:
-    base = paths.apk_teste()
-    return [
-        AppEntry("Meu Prédio", "com.meupredio.app", str(base / "MeuPredio.apk")),
-        AppEntry("CleanDays", "com.cleandays.cleandays", str(base / "CleanDays.apk")),
-        AppEntry("StatusGo", "com.statusgo.app.debug", str(base / "StatusGo.apk")),
-    ]
+    """Primeiro arranque: a lista começa VAZIA (nada pessoal vem com o programa)."""
+    return []
 
 
 # definições simples (nome -> valor por omissão); o tipo do valor por omissão valida o JSON lido
@@ -48,6 +44,8 @@ SETTING_DEFAULTS: dict = {
     "mirror_bitrate": "8M",
     "mirror_fps": 60,             # limite de imagens por segundo (0 = sem limite)
     "mirror_profile": "equilibrado",  # rapido | equilibrado | qualidade | personalizado
+    "guide_hide": False,          # «Não mostrar mais o guia de primeira ligação»
+    "guide_done": False,          # o guia já foi concluído uma vez
     "wifi_last": {},              # último telemóvel ligado sem fios: {ip, port, serial, name, ssid}
     "mirror_awake": True,
     "mirror_screen_off": False,
@@ -87,6 +85,8 @@ class Config:
     theme: str = "dark"
     theme_accents: dict = field(default_factory=dict)
     wifi_last: dict = field(default_factory=dict)
+    guide_hide: bool = False
+    guide_done: bool = False
     window_state: str = "maximized"
     win_geometry: str = ""
     win_zoomed: bool = True

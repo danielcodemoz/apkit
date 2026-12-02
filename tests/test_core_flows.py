@@ -92,7 +92,7 @@ def test_diagnostic_zip_contains_logs_and_versions(app, tmp_path):
         assert {"sistema.txt", "ferramentas.txt", "adb_devices.txt", "scrcpy_ultimo.log", "apkit.log", "definicoes.json"} <= names
         assert "scrcpy 5.0.1" in f.read("ferramentas.txt").decode()
         assert "scrcpy 5.0.1" in f.read("scrcpy_ultimo.log").decode()
-        assert "a356d0bb" in f.read("adb_devices.txt").decode()
+        assert "0a1b2c3d" in f.read("adb_devices.txt").decode()
     assert paths.logs_dir().exists()
 
 

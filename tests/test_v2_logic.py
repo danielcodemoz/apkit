@@ -23,7 +23,7 @@ def adb(tmp_path, monkeypatch):
     from apkit import tools
     tools._cache.clear()
     a = Adb()
-    a.set_serial("a356d0bb")
+    a.set_serial("0a1b2c3d")
     return a
 
 
@@ -91,7 +91,7 @@ def test_list_dir_and_errors(adb):
     assert {i.name for i in items} >= {"Download", "DCIM"}
     assert all(i.is_dir for i in items if i.name in ("Download", "DCIM"))
     files = adb.list_dir("/sdcard/Download")
-    assert {f.name for f in files} == {"notas.txt", "StatusGo.apk"}
+    assert {f.name for f in files} == {"notas.txt", "AppGama.apk"}
     with pytest.raises(AdbError) as e:
         adb.list_dir("/sdcard/nope")
     assert e.value.code == "ls_missing"
@@ -138,9 +138,9 @@ def test_keys_and_density_and_diag(adb, tmp_path):
 def test_screencap_bytes_and_backup(adb, tmp_path):
     data = adb.screencap_bytes()
     assert data.startswith(b"\x89PNG")
-    p = adb.backup_data("com.statusgo.app.debug", "StatusGo")
-    assert p.suffix == ".tar" and p.parent.name == "StatusGo" and p.stat().st_size > 10
-    ok, _ = adb.restore_data("com.statusgo.app.debug", str(p))
+    p = adb.backup_data("com.example.gamma.debug", "AppGama")
+    assert p.suffix == ".tar" and p.parent.name == "AppGama" and p.stat().st_size > 10
+    ok, _ = adb.restore_data("com.example.gamma.debug", str(p))
     assert ok
 
 
@@ -184,18 +184,18 @@ def test_exports(adb, tmp_path):
     rows = [("crash", "FATAL EXCEPTION: main"), ("error", "E Flutter: x" * 30), ("warn", "slow")]
     im = exports.render_log_png(rows, "Titulo", "sub")
     assert im.width == 1400 and im.height > 150
-    p = exports.save_log_png(rows, "T", "s", "StatusGo")
-    assert p.parent == tmp_path / "dl" / "APKit" / "StatusGo" and p.read_bytes().startswith(b"\x89PNG")
-    txt = exports.app_status_text(app_name="StatusGo", package="p", device="OPPO", android="16", serial="s",
+    p = exports.save_log_png(rows, "T", "s", "AppGama")
+    assert p.parent == tmp_path / "dl" / "APKit" / "AppGama" and p.read_bytes().startswith(b"\x89PNG")
+    txt = exports.app_status_text(app_name="AppGama", package="p", device="OPPO", android="16", serial="s",
                                   installed="1.0", apk_version="1.1", running=True, counts={"crash": 1})
     assert "Falhas         : 1" in txt
-    r = exports.write_report(txt, "StatusGo")
+    r = exports.write_report(txt, "AppGama")
     assert r.suffix == ".txt" and r.exists()
-    z, warns = exports.bug_bundle(adb, app_name="StatusGo", package="com.statusgo.app.debug", report_text=txt,
+    z, warns = exports.bug_bundle(adb, app_name="AppGama", package="com.example.gamma.debug", report_text=txt,
                                   rows=rows, device_text="d")
     names = zipfile.ZipFile(z).namelist()
     assert {"LEIA-ME.txt", "dispositivo.txt", "relatorio.txt", "captura.png"} <= set(names)
-    assert z.suffix == ".zip" and z.parent.name == "StatusGo"
+    assert z.suffix == ".zip" and z.parent.name == "AppGama"
 
 
 def test_quick_state(adb):

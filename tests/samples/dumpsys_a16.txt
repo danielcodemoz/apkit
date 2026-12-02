@@ -1,12 +1,12 @@
 Activity Resolver Table:
   Non-Data Actions:
       android.intent.action.MAIN:
-        1a2b3c com.statusgo.app.debug/com.statusgo.app.MainActivity filter 9z8y7x
+        1a2b3c com.example.gamma.debug/com.example.gamma.MainActivity filter 9z8y7x
 Packages:
-  Package [com.statusgo.app.debug] (aa11bb):
+  Package [com.example.gamma.debug] (aa11bb):
     userId=10234
-    pkg=Package{cc22 com.statusgo.app.debug}
-    codePath=/data/app/~~abc==/com.statusgo.app.debug-xyz==
+    pkg=Package{cc22 com.example.gamma.debug}
+    codePath=/data/app/~~abc==/com.example.gamma.debug-xyz==
     primaryCpuAbi=arm64-v8a
     versionCode=3 minSdk=26 targetSdk=36
     versionName=1.1.0-debug

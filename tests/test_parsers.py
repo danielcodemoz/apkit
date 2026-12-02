@@ -38,7 +38,7 @@ def test_devices_no_permissions():
 
 
 def test_dumpsys_version():
-    info = P.parse_dumpsys_version(sample("dumpsys_installed.txt"), "com.cleandays.cleandays")
+    info = P.parse_dumpsys_version(sample("dumpsys_installed.txt"), "com.example.beta")
     assert info and info.version_name == "1.1.0" and info.version_code == 2001
 
 
@@ -61,7 +61,7 @@ def test_install_results():
 
 def test_ps_pids():
     out = sample("ps_a.txt")
-    assert P.parse_ps_pids(out, "com.cleandays.cleandays") == {9876, 9911}
+    assert P.parse_ps_pids(out, "com.example.beta") == {9876, 9911}
     assert P.parse_ps_pids(out, "com.nothing") == set()
     assert P.parse_pidof("123 456\n") == {123, 456}
 
@@ -85,7 +85,7 @@ def test_logcat_line_parse():
 
 
 def test_logcat_filter_by_pid_and_package():
-    pkg, pids = "com.cleandays.cleandays", {9876}
+    pkg, pids = "com.example.beta", {9876}
     kinds = [P.classify_log_line(l, pids, pkg) for l in _lines() if l]
     # I ignorada, 4 linhas do crash, OtherApp ignorada, W ignorada, Flutter erro, ANR (menciona o pacote), F nativo
     assert kinds == [None, "crash", "crash", "crash", "crash", None, None, "error", "crash", "crash"]
@@ -94,16 +94,16 @@ def test_logcat_filter_by_pid_and_package():
 def test_logcat_filter_warnings_and_no_package():
     ls = [l for l in _lines() if l]
     warn = ls[6]
-    assert P.classify_log_line(warn, {9876}, "com.cleandays.cleandays", include_warnings=True) == "warn"
+    assert P.classify_log_line(warn, {9876}, "com.example.beta", include_warnings=True) == "warn"
     # sem app seleccionado entram erros de qualquer processo
     assert P.classify_log_line(ls[5], set(), "") == "error"
 
 
 def test_report_text():
-    t = P.build_report(version="0.1.0", device="OPPO A40", android="14", serial="S", app_name="CleanDays",
-                       package="com.cleandays.cleandays", installed_version="1.1.0 (2001)", apk_version="1.1.0 (2001)",
+    t = P.build_report(version="0.1.0", device="OPPO A40", android="14", serial="S", app_name="AppBeta",
+                       package="com.example.beta", installed_version="1.1.0 (2001)", apk_version="1.1.0 (2001)",
                        lines=["a", "b"])
-    assert "OPPO A40 (Android 14)" in t and "com.cleandays.cleandays" in t and t.endswith("a\nb\n")
+    assert "OPPO A40 (Android 14)" in t and "com.example.beta" in t and t.endswith("a\nb\n")
     assert P.safe_filename("com.x/y z") == "com.x_y_z"
 
 
@@ -131,14 +131,14 @@ def test_pm_path_and_file_size():
 
 
 def test_package_details():
-    d = P.parse_package_details(sample("dumpsys_a16.txt"), "com.statusgo.app.debug")
+    d = P.parse_package_details(sample("dumpsys_a16.txt"), "com.example.gamma.debug")
     assert d.version_name == "1.1.0-debug" and d.version_code == 3 and d.target_sdk == 36 and d.min_sdk == 26
     assert d.debuggable and d.uid == "10234" and d.installer == ""
     assert d.first_install.startswith("2026-12-02") and d.abi == "arm64-v8a"
     assert d.runtime == {"android.permission.CAMERA": False, "android.permission.POST_NOTIFICATIONS": True}
     assert d.install_perms == {"android.permission.INTERNET": True}
     assert "android.permission.CAMERA" in d.requested
-    assert d.activities == ["com.statusgo.app.debug.MainActivity"] or d.activities == ["com.statusgo.app.MainActivity"]
+    assert d.activities == ["com.example.gamma.debug.MainActivity"] or d.activities == ["com.example.gamma.MainActivity"]
     assert P.parse_package_details("Unable to find package: x", "x") is None
 
 
@@ -172,7 +172,7 @@ def test_screenrecord_diagnosis_simulated_outputs():
 
 def test_log_levels():
     ls = [l for l in _lines() if l]
-    pkg, pids = "com.cleandays.cleandays", {9876}
+    pkg, pids = "com.example.beta", {9876}
     assert P.classify_log_line(ls[0], pids, pkg, min_level="info") == "info"
     assert P.classify_log_line(ls[0], pids, pkg) is None
     assert P.classify_log_line(ls[6], pids, pkg, min_level="warn") == "warn"

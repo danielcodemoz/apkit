@@ -153,7 +153,7 @@ do `.exe`. Agora exige caminho completo (aceita `%USERPROFILE%` e `~`).
 | `export_window_png` usa `ImageGrab` (capta o que está no ecrã, incluindo outras janelas por cima). | Comportamento esperado; documentar. |
 | Ficheiros TXT são UTF-8 sem BOM: o Bloco de Notas antigo (Windows < 1903) pode mostrar mal os acentos. | Mudar para `utf-8-sig` afecta quem lê os ficheiros noutras ferramentas. |
 | Caminho temporário do `scrcpy --record` está em `%APPDATA%\APKit\tmp`; se o utilizador do Windows tiver acentos no nome, a codificação do argumento pelo scrcpy não foi verificada. | Precisa de Windows + nome com acentos. |
-| `INSTALL_FAILED_DEPRECATED_SDK_VERSION`: o APKit só explica; não oferece `--bypass-low-target-sdk-block`. | Pode ser acrescentado como o `-t` se Daniel testar apps antigas. |
+| `INSTALL_FAILED_DEPRECATED_SDK_VERSION`: o APKit só explica; não oferece `--bypass-low-target-sdk-block`. | Pode ser acrescentado como o `-t` se for preciso apps antigas. |
 
 Ficheiros tocados que o outro engenheiro também pode tocar (para antecipar conflitos): `ui.py` (`_pump`, `_on_close`,
 `setup_logging`, `report_callback_exception`), `adbclient.py` (`live_status`, `Recorder.tick`), `ui_apps.py` (`__init__` de

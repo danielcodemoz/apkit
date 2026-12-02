@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 STATE = Path(os.environ.get("FAKE_ADB_STATE", "/tmp/fake-adb"))
 STATE.mkdir(parents=True, exist_ok=True)
 SF = STATE / "state.json"
-SERIAL = "a356d0bb"
+SERIAL = "0a1b2c3d"
 SD = STATE / "sdcard"
 
 
@@ -101,10 +101,10 @@ def screenrecord(s, sh):
 FS = STATE / "fs"
 UI_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 <hierarchy rotation="0">
-  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.statusgo.app.debug" content-desc="" bounds="[0,0][720,1612]">
-    <node index="0" text="" resource-id="com.statusgo.app.debug:id/root" class="android.widget.LinearLayout" package="com.statusgo.app.debug" content-desc="" bounds="[0,80][720,1612]">
-      <node index="0" text="Entrar" resource-id="com.statusgo.app.debug:id/btn_login" class="android.widget.Button" package="com.statusgo.app.debug" content-desc="Botão entrar" clickable="true" bounds="[100,700][620,820]" />
-      <node index="1" text="Bem-vindo" resource-id="com.statusgo.app.debug:id/title" class="android.widget.TextView" package="com.statusgo.app.debug" content-desc="" bounds="[100,300][620,400]" />
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example.gamma.debug" content-desc="" bounds="[0,0][720,1612]">
+    <node index="0" text="" resource-id="com.example.gamma.debug:id/root" class="android.widget.LinearLayout" package="com.example.gamma.debug" content-desc="" bounds="[0,80][720,1612]">
+      <node index="0" text="Entrar" resource-id="com.example.gamma.debug:id/btn_login" class="android.widget.Button" package="com.example.gamma.debug" content-desc="Botão entrar" clickable="true" bounds="[100,700][620,820]" />
+      <node index="1" text="Bem-vindo" resource-id="com.example.gamma.debug:id/title" class="android.widget.TextView" package="com.example.gamma.debug" content-desc="" bounds="[100,300][620,400]" />
     </node>
   </node>
 </hierarchy>
@@ -117,7 +117,7 @@ def seedfs():
     for d in ("sdcard/Download", "sdcard/DCIM/Camera", "sdcard/Pictures", "sdcard/Movies", "data/local/tmp"):
         (FS / d).mkdir(parents=True, exist_ok=True)
     (FS / "sdcard/Download/notas.txt").write_text("olá\n")
-    (FS / "sdcard/Download/StatusGo.apk").write_bytes(b"PK\x03\x04" + b"0" * 3000)
+    (FS / "sdcard/Download/AppGama.apk").write_bytes(b"PK\x03\x04" + b"0" * 3000)
     (FS / "sdcard/DCIM/Camera/IMG_0001.jpg").write_bytes(b"\xff\xd8" + b"0" * 5000)
 
 
@@ -180,7 +180,7 @@ def main(argv):
         return 0
     if cmd == "pair":
         if args[2] == "123456":
-            out("Successfully paired to %s [guid=adb-a356d0bb-xyz]" % args[1])
+            out("Successfully paired to %s [guid=adb-0a1b2c3d-xyz]" % args[1])
         else:
             out("Failed: Wrong password or password and server do not match")
         return 0
@@ -551,7 +551,7 @@ def main(argv):
         out("  SurfaceOrientation: 0")
         return 0
     if line.startswith("top "):
-        out("Tasks: 300 total\n  PID USER  %CPU RES ARGS\n 1234 u0_a1  12.0 100M com.statusgo.app.debug")
+        out("Tasks: 300 total\n  PID USER  %CPU RES ARGS\n 1234 u0_a1  12.0 100M com.example.gamma.debug")
         return 0
     if toks[:2] == ["[", "-d"] and len(toks) > 2:  # `[ -d X ] && echo DIR`
         if fs_path(toks[2]).is_dir():

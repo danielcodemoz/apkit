@@ -154,9 +154,9 @@ if want("settings"):
 
 if want("flow"):
     app.show_page("apps")
-    state(crash_on_launch={"com.cleandays.cleandays": True})
+    state(crash_on_launch={"com.example.beta": True})
     ents = {e.package: e for e in app.cfg.apps}
-    cd = ents["com.cleandays.cleandays"]
+    cd = ents["com.example.beta"]
     app.select_app(cd.package)
     app.install_entry(cd)
     ok = wait_until(lambda: app.pkg_info.get(cd.package), 60)

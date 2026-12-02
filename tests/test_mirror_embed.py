@@ -22,8 +22,8 @@ def test_build_cmd_window_mode_is_the_v01_path():
     """Modo por omissão: só opções curtas e simples, sem nada de incorporação."""
     opts = {"mirror_max_size": 1024, "mirror_bitrate": "4M", "mirror_awake": True, "mirror_screen_off": False,
             "mirror_show_touches": True, "mirror_audio": False}
-    cmd = mirror.build_scrcpy_cmd("scrcpy.exe", "a356d0bb", "APKit-mirror-1", opts, version="5.0.1")
-    assert cmd[:3] == ["scrcpy.exe", "-s", "a356d0bb"]
+    cmd = mirror.build_scrcpy_cmd("scrcpy.exe", "0a1b2c3d", "APKit-mirror-1", opts, version="5.0.1")
+    assert cmd[:3] == ["scrcpy.exe", "-s", "0a1b2c3d"]
     assert cmd[cmd.index("-m") + 1] == "1024" and cmd[cmd.index("-b") + 1] == "4M"
     for flag in ("-w", "-t", "--no-audio"):
         assert flag in cmd

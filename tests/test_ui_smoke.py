@@ -37,6 +37,9 @@ def app(tmp_path, monkeypatch):
     from apkit import tools, ui
 
     tools._cache.clear()
+    from ui_helpers import seed_sample_apps
+
+    seed_sample_apps(tmp_path)
     a = ui.App()
     yield a
     try:

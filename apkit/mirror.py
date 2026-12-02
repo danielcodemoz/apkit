@@ -109,6 +109,7 @@ class MirrorSession:
     WINDOW_OK_AFTER = 1.5
     REATTACH_TIMEOUT = 4.0
     READY_MAX = 3.0  # a janela só é incorporada depois de o scrcpy desenhar o 1.º vídeo (no máximo, tanto tempo)
+    WATCH_EVERY = 0.3  # intervalo entre vigilâncias da janela incorporada
     SETTLE = 0.35  # e de a janela estar estável este tempo (reparent a meio da criação do SDL fazia o scrcpy sair)
 
     def __init__(self, serial: str, adb_path: str | None, host, opts: dict, mode: str = "window",
@@ -150,6 +151,7 @@ class MirrorSession:
         self.version = ""
         self._win_seen = 0.0  # quando a janela do scrcpy foi vista pela 1.ª vez
         self._gate_logged = False
+        self._watch_t = 0.0
         self.user_stopped = False  # fechada pelo utilizador (nunca é um erro)
         self.exit_after = 0.0  # segundos entre o arranque e a saída do processo
 
@@ -165,8 +167,11 @@ class MirrorSession:
             self.host.update_idletasks()
             x, y, w, h = self._host_geom()  # já nasce no sítio da coluna (sem piscar no canto do ecrã)
             pos = (x, y)
+        fs = bool(self.opts.get("fullscreen")) and not embedded
+        if fs:
+            pos = (int(self.opts.get("fs_x", 0)), int(self.opts.get("fs_y", 0)))
         self.cmd = build_scrcpy_cmd(scr, self.serial, self.title if embedded else self.friendly_title, self.opts, w, h,
-                                    embedded, self.version, pos)
+                                    embedded, self.version, pos, fullscreen=fs)
         env = {"ADB": self.adb_path} if self.adb_path else None
         self._open_log()
         self._log("%s scrcpy %s modo=%s\n$ %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), self.version or "?",
@@ -425,7 +430,10 @@ class MirrorSession:
                     self.chain = ["capture"]  # sem janela para incorporar: resta a captura de imagens
                     self._next_method()
         elif self.state == "embedded":
-            self._watch_embedded()
+            now = time.monotonic()
+            if now - self._watch_t >= self.WATCH_EVERY:  # vigiar a janela 3 vezes por segundo chega (cada passo é uma chamada Win32)
+                self._watch_t = now
+                self._watch_embedded()
         return self.state
 
     def _watch_embedded(self) -> None:
