@@ -99,13 +99,15 @@ def test_diagnostic_zip_contains_logs_and_versions(app, tmp_path):
 def test_idle_does_not_spawn_adb_per_second(app, tmp_path):
     """Parado, só o `adb devices` corre (v0.2.0 lançava ~3 processos adb por segundo)."""
     assert wait_until(app, lambda: app.device_ready, 40)
-    pump(app, 4)
+    assert wait_until(app, lambda: app._splash is None, 40)  # o arranque (ecrã inicial + pré-construção) não conta
+    pump(app, 6)
     log = tmp_path / "adb.log"
     n0 = len(log.read_text().splitlines())
     pump(app, 12)
     lines = log.read_text().splitlines()[n0:]
     assert len(lines) <= 8, lines  # ≤ 4 por 12 s (3 s) + folga
-    assert all(" devices" in ln or ln.strip().endswith("devices -l") or "devices" in ln for ln in lines if "logcat" not in ln), lines
+    other = [ln for ln in lines if "devices" not in ln and "logcat" not in ln]
+    assert len(other) <= 2, other  # as leituras lentas (ex.: pidof da app activa, com o separador visível) não são por segundo
 
 
 def test_tools_prefer_system_first(tmp_path, monkeypatch):
