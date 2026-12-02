@@ -157,3 +157,105 @@ def test_test_only_apk_offers_install_with_dash_t(app, monkeypatch, tmp_path):
 
 def test_menu_registry_is_bounded(app):
     assert app._menus.maxlen
+
+
+def _fill_form_and_ok(app, values, delay=400):
+    """Preenche os campos de texto (por ordem) do último diálogo aberto e carrega em OK (o 1.º botão criado)."""
+    import customtkinter as ctk
+
+    from apkit import dialogs
+
+    def go():
+        top = [w for w in app.winfo_children() if isinstance(w, dialogs.Dialog)][-1]
+        entries = []
+
+        def walk(w):
+            for c in w.winfo_children():
+                if isinstance(c, ctk.CTkEntry):
+                    entries.append(c)
+                walk(c)
+
+        walk(top.body)
+        for e, v in zip(entries, values):
+            e.delete(0, "end")
+            e.insert(0, v)
+        top.foot.winfo_children()[0].invoke()
+
+    app.after(delay, go)
+
+
+def test_add_app_form_end_to_end(app):
+    _fill_form_and_ok(app, ["Minha App", "com.minha.app", ""])
+    app.add_app()
+    assert app.cfg.find("com.minha.app") is not None
+    assert "com.minha.app" in app.cards
+    _fill_form_and_ok(app, ["Outra", "pacote invalido", ""])
+    shown = []
+    app.dialog = lambda *a, **k: shown.append(a) or "ok"
+    app.add_app()
+    assert app.cfg.find("pacote invalido") is None and shown
+
+
+def test_deep_link_dialog_sends_one_quoted_argument(app, tmp_path):
+    e = app.cfg.apps[0]
+    _fill_form_and_ok(app, ["https://x.com/a?b=1&c=2", "android.intent.action.VIEW"])
+    app.app_intent(e)
+    log = tmp_path / "state" / "am_start.txt"
+    assert wait_until(app, log.exists, 15)
+    line = log.read_text().strip().splitlines()[-1]
+    assert "'https://x.com/a?b=1&c=2'" in line and line.endswith(e.package)
+
+
+def test_new_folder_form_creates_remote_dir(app, tmp_path):
+    app.show_page("files")
+    pump(app, 0.5)
+    _fill_form_and_ok(app, ["Pasta Nova"])
+    app.files_mkdir()
+    made = tmp_path / "state" / "fs" / "sdcard" / "Pasta Nova"
+    assert wait_until(app, made.is_dir, 15)
+
+
+def test_app_actions_smoke_without_callback_errors(app, monkeypatch, caplog, tmp_path):
+    """Corre as acções do menu «⋯ Mais» contra o adb falso e garante que nenhum callback da interface rebenta."""
+    import logging
+
+    caplog.set_level(logging.ERROR, logger="apkit")
+    monkeypatch.setattr(app, "dialog", lambda title, msg, buttons=None: buttons[0][0] if buttons else "ok")
+    monkeypatch.setattr("apkit.dialogs.show_text", lambda *a, **k: None)
+    monkeypatch.setattr("apkit.ui.open_path", lambda p: None)
+    monkeypatch.setattr("apkit.dialogs.ask", lambda parent, title, msg, buttons, width=520: buttons[0][0])
+    e = app.cfg.apps[0]
+    assert wait_until(app, lambda: app.pkg_info.get(e.package) is not None, 20)
+    for fn in (app.open_app, app.stop_app, app.clear_cache, app.clear_app, app.app_info, app.app_memory, app.app_settings,
+               lambda x: app.app_network(x, False), lambda x: app.app_network(x, True), app.app_export_apk,
+               app.export_status_txt, app.export_errors_png, lambda x: app.export_bundle(x)):
+        fn(e)
+        pump(app, 1.2)
+    pump(app, 4)
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR], [r.getMessage() for r in caplog.records]
+    # exportações criadas só agora, em Transferências\APKit\<app>
+    out = tmp_path / "dl" / "APKit" / e.name
+    names = sorted(p.name.split("_")[0] for p in out.rglob("*") if p.is_file())
+    assert "estado" in names and "erros" in names and "bugreport" in names and any(p.suffix == ".apk" for p in out.rglob("*"))
+
+
+def test_crash_on_launch_shows_in_error_log_and_counts(app, monkeypatch, tmp_path):
+    st = json.loads(app.state_file.read_text())
+    st["crash_on_launch"] = {"com.meupredio.app": True}
+    app.state_file.write_text(json.dumps(st))
+    monkeypatch.setattr(app, "dialog", lambda *a, **k: "ok")
+    e = app.cfg.apps[0]
+    app.select_app(e.package)
+    app.show_page("errors")
+    assert wait_until(app, lambda: app.logstream is not None and app.logstream.alive, 20)
+    pump(app, 1.0)
+    app.open_app(e)
+    assert wait_until(app, lambda: app.counts["crash"] >= 1, 20)
+    text = app.log_box.get("1.0", "end")
+    assert "FATAL EXCEPTION" in text and "NullPointerException" in text
+    assert "this error belongs to someone else" not in text  # erros de outras apps não aparecem
+    # exportar o TXT cria o ficheiro só agora
+    shown = []
+    monkeypatch.setattr(app, "saved_dialog", lambda *a, **k: shown.append(a))
+    app.export_errors_txt()
+    assert shown and Path(shown[0][1]).read_text(encoding="utf-8").count("FATAL EXCEPTION") >= 1

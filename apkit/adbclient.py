@@ -220,7 +220,8 @@ class Adb:
             args += ["-p", package]
         r = self.shell(*args, timeout=20)
         text = r.text
-        bad = any(k in text for k in ("Error", "Exception", "does not exist", "unable to resolve", "Warning: Activity not started"))
+        # «Warning: Activity not started, its current task has been brought to the front» é sucesso (a app já estava aberta)
+        bad = any(k in text for k in ("Error", "Exception", "does not exist", "unable to resolve"))
         return (r.ok and not bad), text
 
     def force_stop(self, package: str) -> bool:

@@ -269,6 +269,9 @@ def main(argv):
         return 0
     if cmd == "logcat":
         lf = STATE / "logcat.txt"
+        if "-d" in args:  # `logcat -d`: despeja o que há e sai (usado pelo ZIP de diagnóstico)
+            sys.stdout.write(lf.read_text() if lf.exists() else "")
+            return 0
         pos = lf.stat().st_size if lf.exists() else 0
         while True:
             if lf.exists() and lf.stat().st_size > pos:

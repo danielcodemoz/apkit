@@ -104,3 +104,12 @@ def test_live_status_includes_cpu_stat(monkeypatch):
 
     monkeypatch.setattr(tools, "run", fake)
     assert a.live_status()["cpu_stat"] == (960, 810)
+
+
+def test_am_start_task_brought_to_front_is_success(adb):
+    adb.rec.out = ("Starting: Intent { act=android.intent.action.VIEW dat=https://x.com pkg=com.x.app }\n"
+                   "Warning: Activity not started, its current task has been brought to the front")
+    ok, text = adb.start_activity("com.x.app", action="android.intent.action.VIEW", uri="https://x.com")
+    assert ok
+    adb.rec.out = "Error: Activity not started, unable to resolve Intent { act=android.intent.action.VIEW }"
+    assert adb.start_activity("com.x.app", action="android.intent.action.VIEW", uri="meuapp://x")[0] is False
