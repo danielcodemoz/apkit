@@ -499,6 +499,11 @@ def main(argv):
     if line.startswith("top "):
         out("Tasks: 300 total\n  PID USER  %CPU RES ARGS\n 1234 u0_a1  12.0 100M com.statusgo.app.debug")
         return 0
+    if toks[:2] == ["[", "-d"] and len(toks) > 2:  # `[ -d X ] && echo DIR`
+        if fs_path(toks[2]).is_dir():
+            out("DIR")
+            return 0
+        return 1
     if toks[:1] == ["rm"] and len(toks) > 1:
         target = next((t for t in toks[1:] if not t.startswith("-")), "")
         p = fs_path(target)

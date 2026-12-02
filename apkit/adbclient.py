@@ -376,10 +376,18 @@ class Adb:
             raise AdbError("screencap_failed", str(e))
         data = p.stdout.replace(b"\r\n", b"\n") if os.name == "nt" and not p.stdout.startswith(b"\x89PNG\r\n") else p.stdout
         if not data.startswith(b"\x89PNG"):
-            # ecrã não obtido por exec-out: usa o caminho normal
-            png = self.screenshot("_tmp")
-            data = png.read_bytes()
-            png.unlink(missing_ok=True)
+            # exec-out não deu um PNG: screencap no telemóvel + pull para a pasta temporária
+            # (nunca para Transferências\\APKit: isso criava uma pasta «_tmp» no disco do utilizador)
+            remote = self._screencap_on_device()
+            tmp = paths.tmp_dir() / ("cap_%d.png" % int(time.time() * 1000))
+            try:
+                r = self.run("pull", remote, str(tmp), timeout=60)
+                if not r.ok or not tmp.exists():
+                    raise AdbError("screencap_failed", r.text)
+                data = tmp.read_bytes()
+            finally:
+                tmp.unlink(missing_ok=True)
+                self.shell("rm", remote, timeout=8)
         return data
 
     def statusbar(self, what: str) -> bool:
@@ -393,11 +401,15 @@ class Adb:
     def backup_data(self, package: str, label: str) -> Path:
         """Cópia dos dados da app (só apps debuggable: usa run-as + tar)."""
         tmp = paths.tmp_dir() / ("bk_%d.tar" % int(time.time() * 1000))
-        with open(tmp, "wb") as f:
-            p = subprocess.run(self._base() + ["exec-out", "run-as", q(package), "tar", "cf", "-", "."],
-                               stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.PIPE, timeout=600,
-                               creationflags=tools.popen_flags())
-        err = p.stderr.decode("utf-8", "replace")
+        try:
+            with open(tmp, "wb") as f:
+                p = subprocess.run(self._base() + ["exec-out", "run-as", q(package), "tar", "cf", "-", "."],
+                                   stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.PIPE, timeout=600,
+                                   creationflags=tools.popen_flags())
+        except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as e:
+            tmp.unlink(missing_ok=True)  # não deixar um .tar parcial na pasta temporária
+            raise AdbError("backup_failed", str(e))
+        err = tools.clean_text(p.stderr)
         if p.returncode != 0 or tmp.stat().st_size < 10 or "not debuggable" in err or "unknown package" in err.lower():
             tmp.unlink(missing_ok=True)
             raise AdbError("backup_failed", err.strip() or "run-as falhou (a app não é debuggable?)")
@@ -480,23 +492,27 @@ class Adb:
             outs.append(self.pull_to(rp, dest))
         return outs
 
-    def screenshot(self, label: str = "") -> Path:
-        """Captura de ecrã: screencap + pull (com alternativa em /data/local/tmp)."""
+    def _screencap_on_device(self) -> str:
+        """`screencap -p` para um ficheiro no telemóvel (com alternativa em /data/local/tmp); devolve o caminho."""
         last = ""
         for remote in ("/sdcard/apkit_cap.png", "/data/local/tmp/apkit_cap.png"):
             r = self.shell("screencap", "-p", remote, timeout=20)
             if not r.ok:
                 last = r.text
                 continue
-            size = self.remote_size(remote)
-            if not size:
+            if not self.remote_size(remote):
                 last = "screencap criou um ficheiro vazio"
                 continue
-            try:
-                return self.pull_to(remote, paths.out_file(label, "captura", "png"), timeout=60)
-            finally:
-                self.shell("rm", remote, timeout=8)
+            return remote
         raise AdbError("screencap_failed", last)
+
+    def screenshot(self, label: str = "") -> Path:
+        """Captura de ecrã: screencap + pull."""
+        remote = self._screencap_on_device()
+        try:
+            return self.pull_to(remote, paths.out_file(label, "captura", "png"), timeout=60)
+        finally:
+            self.shell("rm", remote, timeout=8)
 
 
 # ===========================================================================
@@ -721,7 +737,8 @@ class Recorder:
                 finally:
                     self.adb.shell("rm", seg["remote"], timeout=8)
                 try:
-                    head = p.open("rb").read(16)
+                    with p.open("rb") as fh:
+                        head = fh.read(16)
                 except OSError:
                     head = b""
                 if p.stat().st_size == 0 or not parsers.is_mp4(head):
@@ -806,6 +823,7 @@ class ScrcpyRecorder:
                 self.proc.kill()
         time.sleep(0.3)
         if not self.tmp.exists() or self.tmp.stat().st_size == 0:
+            self.tmp.unlink(missing_ok=True)
             raise RecorderError("empty", "\n".join(self.out[-10:]))
         return [paths.store(self.tmp, paths.out_file(self.label, "video", "mkv"))]
 
