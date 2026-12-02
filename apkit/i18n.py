@@ -307,6 +307,12 @@ HELP: dict[str, list[tuple[str, str]]] = {
 }
 
 
+from .i18n2 import N as _N  # noqa: E402
+
+for _k, (_pt, _en) in _N.items():
+    S.setdefault(_k, {"pt": _pt, "en": _en})
+
+
 def set_lang(lang: str) -> None:
     global _lang
     _lang = lang if lang in ("pt", "en") else "pt"
