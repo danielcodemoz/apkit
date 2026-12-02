@@ -26,6 +26,7 @@ def test_build_cmd_embedded_defaults():
     for flag in ("--window-borderless", "--stay-awake", "--show-touches", "--no-audio"):
         assert flag in cmd
     assert "--turn-screen-off" not in cmd
+    assert "--mouse-bind=-hsn" in cmd  # botão direito livre para o menu do APKit
     assert cmd[cmd.index("--max-size") + 1] == "1024" and cmd[cmd.index("--video-bit-rate") + 1] == "8M"
     assert cmd[cmd.index("--window-title") + 1] == "APKit-mirror-1"
     assert cmd[cmd.index("--window-width") + 1] == "600"
@@ -34,6 +35,7 @@ def test_build_cmd_embedded_defaults():
 def test_build_cmd_floating_and_original_size():
     cmd = mirror.build_scrcpy_cmd("scrcpy", "", "t", {"mirror_max_size": 0, "mirror_screen_off": True, "mirror_audio": True},
                                   embedded=False)
+    assert "--mouse-bind=-hsn" not in mirror.build_scrcpy_cmd("s", "", "t", {"right_click": "back"})
     assert "--window-borderless" not in cmd and "-s" not in cmd and "--max-size" not in cmd
     assert "--turn-screen-off" in cmd and "--no-audio" not in cmd
 

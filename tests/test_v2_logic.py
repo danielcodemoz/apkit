@@ -194,3 +194,11 @@ def test_exports(adb, tmp_path):
     names = zipfile.ZipFile(z).namelist()
     assert {"LEIA-ME.txt", "dispositivo.txt", "relatorio.txt", "captura.png"} <= set(names)
     assert z.suffix == ".zip" and z.parent.name == "StatusGo"
+
+
+def test_quick_state(adb):
+    q = adb.quick_state()
+    assert q["airplane"] is False and q["wifi"] is True and q["dark"] is False and q["font_scale"] == 1.0
+    assert parsers.parse_quick_state("1\n1\n0\n0\nnull\n3\nNight mode: yes\n1.3")["dark"] is True
+    assert parsers.parse_quick_state("1\n1\n0\n0\nnull\n3\nNight mode: yes\n1.3")["data"] is None
+    assert adb.cpu_stat()[0] > 0

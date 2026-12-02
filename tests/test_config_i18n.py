@@ -69,18 +69,19 @@ def test_settings_roundtrip_and_validation(tmp_path, monkeypatch):
     monkeypatch.setenv("APKIT_APPDATA", str(tmp_path))
     c = config.load_config()
     assert c.theme == "dark" and c.window_state == "maximized" and c.right_click == "menu" and c.update_check is False
-    c.theme, c.accent, c.mirror_max_size, c.log_level = "sepia", "rose", 1280, "warn"
+    c.theme, c.mirror_max_size, c.log_level = "sepia", 1280, "warn"
+    c.set_accent("sepia", "rose")
     c.apps[0].fav = True
     config.save_config(c)
     c2 = config.load_config()
-    assert (c2.theme, c2.accent, c2.mirror_max_size, c2.log_level) == ("sepia", "rose", 1280, "warn")
+    assert (c2.theme, c2.accent_for("sepia"), c2.accent_for("dark"), c2.mirror_max_size, c2.log_level) == ("sepia", "rose", "", 1280, "warn")
     assert c2.apps[0].fav is True
-    bad = config.Config.from_json({"theme": "neon", "accent": "x", "window_state": "huge", "mirror_max_size": "big",
+    bad = config.Config.from_json({"theme": "neon", "theme_accents": {"dark": "x", "light": "blue", "neon": "teal"}, "window_state": "huge", "mirror_max_size": "big",
                                    "log_max_lines": 1, "update_check": "yes"})
-    assert bad.theme == "dark" and bad.accent == "" and bad.window_state == "maximized"
+    assert bad.theme == "dark" and bad.theme_accents == {"light": "blue"} and bad.window_state == "maximized"
     assert bad.mirror_max_size == 1024 and bad.log_max_lines == 500 and bad.update_check is False
     c2.reset_settings()
-    assert c2.theme == "dark" and c2.accent == "" and c2.apps[0].fav is True
+    assert c2.theme == "dark" and c2.theme_accents == {} and c2.apps[0].fav is True
 
 
 def test_every_theme_complete():
