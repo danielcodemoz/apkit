@@ -1,0 +1,373 @@
+"""Componentes de interface do APKit: botões com ícone, cartões, menus, abas, gráficos."""
+from __future__ import annotations
+
+import tkinter as tk
+
+import customtkinter as ctk
+
+from . import icons
+from . import theme as th
+
+
+def F(size: int = 13, weight: str = "normal") -> ctk.CTkFont:
+    return th.font(size, weight)
+
+
+def label(parent, text="", size=13, weight="normal", color=None, anchor="w", **kw):
+    return ctk.CTkLabel(parent, text=text, font=F(size, weight), text_color=color or th.TEXT, anchor=anchor, **kw)
+
+
+def card(parent, **kw):
+    kw.setdefault("fg_color", th.SURFACE)
+    kw.setdefault("border_color", th.BORDER)
+    kw.setdefault("border_width", 1)
+    kw.setdefault("corner_radius", 12)
+    return ctk.CTkFrame(parent, **kw)
+
+
+def btn(parent, text="", command=None, kind="secondary", icon=None, width=None, height=34, size=13, **kw):
+    """Botão com ícone. kind: primary | secondary | ghost | danger | tool (só ícone)."""
+    ic_col = {"primary": "on_accent", "danger": "err"}.get(kind, "text")
+    styles = {
+        "primary": dict(fg_color=th.accent(), hover_color=th.accent_hover(), text_color=th.on_accent(), border_width=0),
+        "secondary": dict(fg_color=th.SURFACE2, hover_color=th.RAISED, text_color=th.TEXT, border_width=1,
+                          border_color=th.BORDER),
+        "ghost": dict(fg_color="transparent", hover_color=th.RAISED, text_color=th.TEXT, border_width=0),
+        "danger": dict(fg_color=th.ERR_SOFT, hover_color=th.ERR_HOVER, text_color=th.ERR, border_width=0),
+        "tool": dict(fg_color=th.SURFACE2, hover_color=th.RAISED, text_color=th.TEXT, border_width=1,
+                     border_color=th.BORDER),
+    }[kind]
+    styles.update(kw)
+    img = icons.icon(icon, ic_col, 17 if kind != "tool" else 18) if icon else None
+    if kind == "tool" and width is None:
+        width = height
+    b = ctk.CTkButton(parent, text=text, image=img, compound="left", command=command, height=height,
+                      width=width or (28 if not text else 0) or 28, corner_radius=8, font=F(size, "bold" if kind == "primary" else "normal"),
+                      text_color_disabled=th.FAINT, **styles)
+    if not text and img:
+        b.configure(width=width or height)
+    b._icon_name = icon  # type: ignore[attr-defined]
+    return b
+
+
+def set_icon(button, name: str, color: str = "text", size: int = 17) -> None:
+    button.configure(image=icons.icon(name, color, size))
+
+
+def chip(parent, text, kind="neutral"):
+    col = {"neutral": (th.SURFACE2, th.MUTED), "ok": (th.accent_soft(), th.accent()), "warn": (th.SURFACE2, th.WARN),
+           "err": (th.ERR_SOFT, th.ERR), "accent": (th.accent_soft(), th.accent())}[kind]
+    return ctk.CTkLabel(parent, text=text, font=F(11, "bold" if kind != "neutral" else "normal"), text_color=col[1],
+                        fg_color=col[0], corner_radius=6, height=20, padx=8)
+
+
+def switch(parent, text, variable, command=None, **kw):
+    return ctk.CTkSwitch(parent, text=text, variable=variable, command=command, font=F(13), text_color=th.TEXT,
+                         progress_color=th.accent(), fg_color=th.RAISED, button_color="#FFFFFF" if th.is_dark() else "#FFFFFF",
+                         button_hover_color="#F0F0F0", switch_width=38, switch_height=20, **kw)
+
+
+def entry(parent, **kw):
+    kw.setdefault("height", 34)
+    kw.setdefault("corner_radius", 8)
+    return ctk.CTkEntry(parent, font=F(13), fg_color=th.SURFACE2, border_color=th.BORDER, text_color=th.TEXT,
+                        placeholder_text_color=th.FAINT, **kw)
+
+
+def option(parent, values, variable=None, command=None, width=150, **kw):
+    return ctk.CTkOptionMenu(parent, values=values, variable=variable, command=command, width=width, height=32,
+                             corner_radius=8, font=F(13), dropdown_font=F(13), fg_color=th.SURFACE2,
+                             button_color=th.RAISED, button_hover_color=th.BORDER, text_color=th.TEXT,
+                             dropdown_fg_color=th.SURFACE, dropdown_text_color=th.TEXT,
+                             dropdown_hover_color=th.RAISED, **kw)
+
+
+def segmented(parent, values, variable=None, command=None, **kw):
+    return ctk.CTkSegmentedButton(parent, values=values, variable=variable, command=command, font=F(12),
+                                  fg_color=th.SURFACE2, selected_color=th.accent(), selected_hover_color=th.accent_hover(),
+                                  unselected_color=th.SURFACE2, unselected_hover_color=th.RAISED,
+                                  text_color=th.TEXT, corner_radius=8, height=30, **kw)
+
+
+def separator(parent, vertical=False):
+    if vertical:
+        return ctk.CTkFrame(parent, width=1, fg_color=th.BORDER)
+    return ctk.CTkFrame(parent, height=1, fg_color=th.BORDER)
+
+
+# ---------------------------------------------------------------------------
+# dica de ferramenta
+# ---------------------------------------------------------------------------
+class Tooltip:
+    def __init__(self, widget, text: str):
+        self.w, self.text, self.tip, self.job = widget, text, None, None
+        widget.bind("<Enter>", self._enter, add="+")
+        widget.bind("<Leave>", self._leave, add="+")
+        widget.bind("<ButtonPress>", self._leave, add="+")
+
+    def _enter(self, _e=None):
+        self._leave()
+        self.job = self.w.after(550, self._show)
+
+    def _show(self):
+        if not self.text:
+            return
+        try:
+            x = self.w.winfo_rootx() + 4
+            y = self.w.winfo_rooty() + self.w.winfo_height() + 6
+            self.tip = tk.Toplevel(self.w)
+            self.tip.overrideredirect(True)
+            self.tip.attributes("-topmost", True)
+            tk.Label(self.tip, text=self.text, bg=th.pick(th.RAISED), fg=th.pick(th.TEXT), bd=0, padx=8, pady=4,
+                     font=(th.FONT or "TkDefaultFont", 10), highlightthickness=1,
+                     highlightbackground=th.pick(th.BORDER)).pack()
+            self.tip.geometry("+%d+%d" % (x, y))
+        except Exception:
+            self.tip = None
+
+    def _leave(self, _e=None):
+        if self.job:
+            try:
+                self.w.after_cancel(self.job)
+            except Exception:
+                pass
+            self.job = None
+        if self.tip:
+            try:
+                self.tip.destroy()
+            except Exception:
+                pass
+            self.tip = None
+
+
+def tip(widget, text: str):
+    Tooltip(widget, text)
+    return widget
+
+
+# ---------------------------------------------------------------------------
+# menu de contexto / "⋯ Mais"
+# ---------------------------------------------------------------------------
+class PopupMenu:
+    """Menu flutuante. items: dict(text, icon, command, kind=normal|danger, check=None|bool, enabled=True)
+    ou dict(sep=True) ou dict(header='texto')."""
+
+    ROW = 32
+
+    def __init__(self, master, items: list[dict], width: int = 250):
+        self.master = master
+        self.items = items
+        self.width = width
+        self.top: tk.Toplevel | None = None
+
+    def _split(self, max_h: int) -> list[list[dict]]:
+        def h(it):
+            return 9 if it.get("sep") else (26 if it.get("header") else self.ROW)
+
+        total = sum(h(i) for i in self.items)
+        if total <= max_h:
+            return [self.items]
+        cols: list[list[dict]] = [[]]
+        acc = 0
+        per = total / 2 + 20
+        for it in self.items:
+            if acc + h(it) > per and len(cols) < 2 and not it.get("sep"):
+                cols.append([])
+                acc = 0
+            cols[-1].append(it)
+            acc += h(it)
+        return cols
+
+    def show(self, x: int, y: int) -> None:
+        self.close()
+        root = self.master.winfo_toplevel()
+        sh = root.winfo_screenheight()
+        sw = root.winfo_screenwidth()
+        cols = self._split(sh - 80)
+        top = tk.Toplevel(root)
+        self.top = top
+        top.overrideredirect(True)
+        top.attributes("-topmost", True)
+        top.configure(bg=th.pick(th.BORDER))
+        outer = ctk.CTkFrame(top, fg_color=th.SURFACE, corner_radius=0)
+        outer.pack(padx=1, pady=1, fill="both", expand=True)
+        for ci, items in enumerate(cols):
+            col = ctk.CTkFrame(outer, fg_color="transparent", width=self.width)
+            col.grid(row=0, column=ci, sticky="n", padx=(4, 4), pady=4)
+            for it in items:
+                self._row(col, it)
+        top.update_idletasks()
+        w, h = top.winfo_reqwidth(), top.winfo_reqheight()
+        x = max(0, min(x, sw - w - 4))
+        if y + h > sh - 40:
+            y = max(4, y - h) if y - h > 4 else max(4, sh - h - 40)
+        top.geometry("%dx%d+%d+%d" % (w, h, x, y))
+        top.bind("<Escape>", lambda e: self.close())
+        top.bind("<Button-1>", self._click, add="+")
+        try:
+            top.focus_force()
+            top.grab_set()
+        except Exception:
+            pass
+        top.bind("<FocusOut>", self._focus_out)
+
+    def _focus_out(self, _e=None):
+        if not self.top:
+            return
+        try:
+            f = self.top.focus_get()
+        except Exception:
+            f = None
+        if f is None:
+            self.top.after(150, self._maybe_close)
+
+    def _maybe_close(self):
+        try:
+            if self.top and self.top.focus_displayof() is None:
+                self.close()
+        except Exception:
+            self.close()
+
+    def _click(self, e):
+        if not self.top:
+            return
+        x0, y0 = self.top.winfo_rootx(), self.top.winfo_rooty()
+        if not (x0 <= e.x_root <= x0 + self.top.winfo_width() and y0 <= e.y_root <= y0 + self.top.winfo_height()):
+            self.close()
+
+    def _row(self, parent, it: dict):
+        if it.get("sep"):
+            separator(parent).pack(fill="x", padx=8, pady=4)
+            return
+        if it.get("header"):
+            label(parent, it["header"], 11, "bold", th.FAINT).pack(fill="x", padx=12, pady=(6, 2))
+            return
+        kind = it.get("kind", "normal")
+        enabled = it.get("enabled", True)
+        col = "err" if kind == "danger" else ("text" if enabled else "faint")
+        name = it.get("icon")
+        if it.get("check") is not None:
+            name = "check" if it["check"] else None
+            col = "accent"
+        img = icons.icon(name, col, 16) if name else icons.icon("more", "faint", 16) if False else None
+        txt = ("    " if (img is None and it.get("check") is not None) else "") + it["text"]
+        b = ctk.CTkButton(parent, text=txt, image=img, compound="left", anchor="w", height=self.ROW - 2, width=self.width,
+                          corner_radius=6, fg_color="transparent", hover_color=th.ERR_SOFT if kind == "danger" else th.RAISED,
+                          text_color=th.ERR if kind == "danger" else (th.TEXT if enabled else th.FAINT), font=F(13),
+                          state="normal" if enabled else "disabled", text_color_disabled=th.FAINT,
+                          command=lambda c=it.get("command"): self._run(c))
+        b.pack(fill="x", pady=1)
+        if it.get("hint"):
+            tip(b, it["hint"])
+
+    def _run(self, cmd):
+        self.close()
+        if cmd:
+            self.master.after(20, cmd)
+
+    def close(self) -> None:
+        t, self.top = self.top, None
+        if t is not None:
+            try:
+                t.grab_release()
+            except Exception:
+                pass
+            try:
+                t.destroy()
+            except Exception:
+                pass
+
+
+def popup_below(widget, items: list[dict], width: int = 250, align: str = "left") -> PopupMenu:
+    m = PopupMenu(widget, items, width)
+    widget.update_idletasks()
+    x = widget.winfo_rootx()
+    if align == "right":
+        x = x + widget.winfo_width() - width - 10
+    m.show(x, widget.winfo_rooty() + widget.winfo_height() + 4)
+    return m
+
+
+# ---------------------------------------------------------------------------
+# barra de abas (estilo "separadores com sublinhado")
+# ---------------------------------------------------------------------------
+class TabBar(ctk.CTkFrame):
+    def __init__(self, master, tabs: list[tuple[str, str, str]], on_select, **kw):
+        super().__init__(master, fg_color=th.BAR, corner_radius=0, height=48, **kw)
+        self.on_select = on_select
+        self.buttons: dict[str, ctk.CTkButton] = {}
+        self.lines: dict[str, ctk.CTkFrame] = {}
+        self.tabs = tabs
+        self.inner = ctk.CTkFrame(self, fg_color="transparent")
+        self.inner.pack(side="left", padx=(14, 0))
+        for tid, text, ic in tabs:
+            cell = ctk.CTkFrame(self.inner, fg_color="transparent")
+            cell.pack(side="left", padx=2)
+            b = ctk.CTkButton(cell, text=text, image=icons.icon(ic, "muted", 18), compound="left", height=40, width=110,
+                              corner_radius=6, fg_color="transparent", hover_color=th.RAISED, text_color=th.MUTED,
+                              font=F(14), command=lambda t=tid: self.select(t))
+            b.pack(side="top")
+            ln = ctk.CTkFrame(cell, height=2, fg_color="transparent", corner_radius=1)
+            ln.pack(side="top", fill="x", padx=10)
+            self.buttons[tid], self.lines[tid] = b, ln
+        self.right = ctk.CTkFrame(self, fg_color="transparent")
+        self.right.pack(side="right", padx=12)
+        self.current = ""
+
+    def select(self, tid: str, notify: bool = True) -> None:
+        ic = {t[0]: t[2] for t in self.tabs}
+        for t, b in self.buttons.items():
+            on = t == tid
+            b.configure(text_color=th.accent() if on else th.MUTED, image=icons.icon(ic[t], "accent" if on else "muted", 18),
+                        font=F(14, "bold" if on else "normal"))
+            self.lines[t].configure(fg_color=th.accent() if on else "transparent")
+        self.current = tid
+        if notify:
+            self.on_select(tid)
+
+    def set_badge(self, tid: str, text: str) -> None:
+        ic = {t[0]: t[1] for t in self.tabs}
+        self.buttons[tid].configure(text=ic[tid] + ("  " + text if text else ""))
+
+
+# ---------------------------------------------------------------------------
+# minigráfico
+# ---------------------------------------------------------------------------
+class Sparkline(tk.Canvas):
+    def __init__(self, master, width=220, height=54, maxv=100.0, unit="%", **kw):
+        super().__init__(master, width=width, height=height, bg=th.pick(th.SURFACE2), highlightthickness=0, bd=0, **kw)
+        self.values: list[float] = []
+        self.maxv = maxv
+        self.unit = unit
+        self.W, self.H = width, height
+        self.bind("<Configure>", self._cfg)
+
+    def _cfg(self, e):
+        self.W, self.H = e.width, e.height
+        self.redraw()
+
+    def push(self, v: float | None, keep: int = 60) -> None:
+        self.values.append(v if v is not None else 0.0)
+        del self.values[:-keep]
+        self.redraw()
+
+    def redraw(self) -> None:
+        self.delete("all")
+        W, H = self.W, self.H
+        for i in (1, 2, 3):
+            y = H * i / 4
+            self.create_line(0, y, W, y, fill=th.pick(th.BORDER))
+        vals = self.values
+        if len(vals) < 2:
+            return
+        n = 60
+        step = W / (n - 1)
+        pts = []
+        for i, v in enumerate(vals[-n:]):
+            x = W - (len(vals[-n:]) - 1 - i) * step
+            y = H - 4 - (min(v, self.maxv) / self.maxv) * (H - 8)
+            pts += [x, y]
+        acc = th.pick(th.accent())
+        self.create_line(*pts, fill=acc, width=2, smooth=True)
+        self.create_text(W - 6, 8, text="%.0f%s" % (vals[-1], self.unit), fill=th.pick(th.MUTED), anchor="e",
+                         font=(th.FONT or "TkDefaultFont", 9))

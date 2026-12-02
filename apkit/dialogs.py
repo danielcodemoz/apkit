@@ -1,140 +1,188 @@
 """Caixas de diálogo modais no estilo do APKit."""
 from __future__ import annotations
 
+import tkinter as tk
+from typing import Callable
+
 import customtkinter as ctk
 
 from . import theme as th
+from .widgets import F, btn, entry, label, option, switch
 
 
-def _font(size=14, weight="normal"):
-    return ctk.CTkFont(family=th.FONT, size=size, weight=weight)
+class Dialog(ctk.CTkToplevel):
+    """Diálogo modal. Usar `body` para o conteúdo e `button()` para os botões do rodapé."""
 
+    def __init__(self, parent, title: str, width: int = 520, heading: str | None = None):
+        super().__init__(parent)
+        self.parent = parent
+        self.title(title)
+        self.configure(fg_color=th.BG)
+        self.resizable(False, False)
+        self.width = width
+        self.result = None
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+        label(self, heading or title, 18, "bold").pack(fill="x", padx=24, pady=(20, 8))
+        self.body = ctk.CTkFrame(self, fg_color="transparent")
+        self.body.pack(fill="both", expand=True, padx=24)
+        self.foot = ctk.CTkFrame(self, fg_color="transparent")
+        self.foot.pack(fill="x", padx=24, pady=(14, 20))
 
-def _center(win, parent, w, h):
-    try:
-        parent.update_idletasks()
-        x = parent.winfo_rootx() + (parent.winfo_width() - w) // 2
-        y = parent.winfo_rooty() + (parent.winfo_height() - h) // 3
-        win.geometry("%dx%d+%d+%d" % (w, h, max(x, 0), max(y, 0)))
-    except Exception:
-        win.geometry("%dx%d" % (w, h))
+    def button(self, text: str, value=None, kind="secondary", icon=None, command: Callable | None = None, keep=False):
+        def go():
+            if command:
+                command()
+            if not keep:
+                self.result = value
+                self.close()
 
+        b = btn(self.foot, text, go, kind, icon, height=36)
+        b.pack(side="right", padx=(8, 0))
+        return b
 
-def _modal(win, parent):
-    win.transient(parent)
-    try:
-        win.wait_visibility()
-        win.grab_set()
-    except Exception:
-        pass
-    win.focus_force()
-    parent.wait_window(win)
+    def close(self):
+        try:
+            self.grab_release()
+        except Exception:
+            pass
+        self.destroy()
+
+    def run(self, max_h: float = 0.88):
+        self.update_idletasks()
+        h = min(self.winfo_reqheight(), int(self.winfo_screenheight() * max_h))
+        w = self.width
+        try:
+            p = self.parent.winfo_toplevel()
+            x = p.winfo_rootx() + max((p.winfo_width() - w) // 2, 0)
+            y = p.winfo_rooty() + max((p.winfo_height() - h) // 3, 0)
+        except Exception:
+            x, y = 100, 80
+        self.geometry("%dx%d+%d+%d" % (w, h, max(x, 0), max(y, 0)))
+        self.transient(self.parent.winfo_toplevel())
+        try:
+            self.wait_visibility()
+            self.grab_set()
+        except Exception:
+            pass
+        self.focus_force()
+        self.parent.wait_window(self)
+        return self.result
 
 
 def ask(parent, title: str, message: str, buttons: list[tuple[str, str, str]], width: int = 520) -> str:
-    """Mostra uma mensagem; `buttons` = [(id, texto, estilo)] com estilo primary|danger|ghost.
-    Devolve o id do botão carregado (ou o último id se a janela for fechada)."""
-    result = {"v": buttons[-1][0]}
-    win = ctk.CTkToplevel(parent)
-    win.title(title)
-    win.configure(fg_color=th.BG)
-    win.resizable(False, False)
-    lines = sum(len(part) // 60 + 1 for part in message.split("\n"))
-    h = min(150 + lines * 21, 640)
-    _center(win, parent, width, h)
-
-    ctk.CTkLabel(win, text=title, font=_font(19, "bold"), text_color=th.YELLOW, anchor="w").pack(
-        fill="x", padx=24, pady=(20, 6)
-    )
-    ctk.CTkLabel(
-        win, text=message, font=_font(14), text_color=th.TEXT, anchor="w", justify="left", wraplength=width - 52
-    ).pack(fill="x", anchor="n", padx=24, pady=(0, 10))
-    row = ctk.CTkFrame(win, fg_color="transparent")
-    row.pack(fill="x", padx=24, pady=(0, 20))
-
-    def choose(v):
-        result["v"] = v
-        win.destroy()
-
-    for bid, text, style in reversed(buttons):
-        kw = dict(fg_color=th.TEAL, hover_color=th.TEAL_HOVER, text_color="white")
-        if style == "danger":
-            kw = dict(fg_color=th.RED, hover_color=th.RED_HOVER, text_color="white")
-        elif style == "ghost":
-            kw = dict(fg_color=th.TEAL_SOFT, hover_color=th.BORDER, text_color=th.TEXT)
-        elif style == "accent":
-            kw = dict(fg_color=th.YELLOW, hover_color=th.YELLOW_HOVER, text_color="#1F2937")
-        ctk.CTkButton(row, text=text, height=40, corner_radius=12, font=_font(14, "bold"),
-                      command=lambda b=bid: choose(b), **kw).pack(side="right", padx=(8, 0))
-    _modal(win, parent)
-    return result["v"]
+    """`buttons` = [(id, texto, estilo)] com estilo primary|danger|ghost|secondary. Devolve o id escolhido."""
+    d = Dialog(parent, title, width)
+    d.result = buttons[-1][0]
+    label(d.body, message, 13, color=th.MUTED, justify="left", wraplength=width - 52).pack(fill="x", anchor="w")
+    for bid, text, kind in reversed(buttons):
+        d.button(text, bid, "secondary" if kind == "ghost" else kind)
+    return d.run()
 
 
-def form(parent, title: str, fields: list[tuple[str, str, str]], ok_text: str, cancel_text: str,
-         browse=None, browse_text: str = "...") -> dict | None:
-    """Formulário simples. fields = [(chave, rótulo, valor_inicial)].
-    `browse(chave) -> str|None` acrescenta um botão ao lado do campo 'apk'."""
-    out: dict = {"v": None}
-    win = ctk.CTkToplevel(parent)
-    win.title(title)
-    win.configure(fg_color=th.BG)
-    win.resizable(False, False)
-    _center(win, parent, 560, 120 + 78 * len(fields))
-    ctk.CTkLabel(win, text=title, font=_font(19, "bold"), text_color=th.YELLOW, anchor="w").pack(
-        fill="x", padx=24, pady=(20, 8)
-    )
-    entries: dict[str, ctk.CTkEntry] = {}
-    for key, label, val in fields:
-        ctk.CTkLabel(win, text=label, font=_font(13), text_color=th.MUTED, anchor="w").pack(fill="x", padx=24)
-        row = ctk.CTkFrame(win, fg_color="transparent")
-        row.pack(fill="x", padx=24, pady=(2, 10))
-        e = ctk.CTkEntry(row, height=38, corner_radius=10, font=_font(14), fg_color=th.SURFACE, border_color=th.BORDER)
-        e.pack(side="left", fill="x", expand=True)
-        e.insert(0, val)
-        entries[key] = e
-        if browse and key == "apk":
-            def do_browse(k=key):
-                res = browse(entries)
-                if res:
-                    pass
-            ctk.CTkButton(row, text=browse_text, width=110, height=38, corner_radius=10, font=_font(13, "bold"),
-                          fg_color=th.TEAL_SOFT, hover_color=th.BORDER, command=do_browse).pack(side="left", padx=(8, 0))
-    btns = ctk.CTkFrame(win, fg_color="transparent")
-    btns.pack(fill="x", padx=24, pady=(4, 18))
+def form(parent, title: str, fields: list[dict], ok_text: str, cancel_text: str, width: int = 560,
+         intro: str = "") -> dict | None:
+    """Formulário. fields: dict(key, label, value, kind=text|choice|switch|multiline, choices, browse=callable, hint)."""
+    d = Dialog(parent, title, width)
+    if intro:
+        label(d.body, intro, 12, color=th.MUTED, justify="left", wraplength=width - 52).pack(fill="x", pady=(0, 8))
+    widgets: dict = {}
+    for f in fields:
+        kind = f.get("kind", "text")
+        if kind != "switch":
+            label(d.body, f["label"], 12, color=th.MUTED).pack(fill="x", pady=(6, 2))
+        if kind == "switch":
+            v = tk.BooleanVar(value=bool(f.get("value", False)))
+            switch(d.body, f["label"], v).pack(anchor="w", pady=6)
+            widgets[f["key"]] = v
+        elif kind == "choice":
+            v = tk.StringVar(value=f.get("value") or f["choices"][0])
+            option(d.body, f["choices"], v, width=width - 60).pack(anchor="w")
+            widgets[f["key"]] = v
+        elif kind == "multiline":
+            t = ctk.CTkTextbox(d.body, height=f.get("height", 140), font=th.mono(12), fg_color=th.SURFACE2,
+                               border_color=th.BORDER, border_width=1, text_color=th.TEXT, corner_radius=8)
+            t.pack(fill="x")
+            t.insert("1.0", f.get("value", ""))
+            widgets[f["key"]] = t
+        else:
+            row = ctk.CTkFrame(d.body, fg_color="transparent")
+            row.pack(fill="x")
+            e = entry(row, placeholder_text=f.get("placeholder", ""))
+            e.pack(side="left", fill="x", expand=True)
+            e.insert(0, f.get("value", ""))
+            widgets[f["key"]] = e
+            if f.get("browse"):
+                btn(row, f.get("browse_text", "…"), lambda e=e, fn=f["browse"]: _do_browse(e, fn), "secondary").pack(
+                    side="left", padx=(8, 0))
+        if f.get("hint"):
+            label(d.body, f["hint"], 11, color=th.FAINT, wraplength=width - 52, justify="left").pack(fill="x")
 
-    def ok():
-        out["v"] = {k: e.get().strip() for k, e in entries.items()}
-        win.destroy()
+    def collect():
+        out = {}
+        for k, w in widgets.items():
+            if isinstance(w, ctk.CTkTextbox):
+                out[k] = w.get("1.0", "end").strip()
+            elif isinstance(w, (tk.BooleanVar, tk.StringVar)):
+                out[k] = w.get()
+            else:
+                out[k] = w.get().strip()
+        d.result = out
 
-    ctk.CTkButton(btns, text=ok_text, height=40, corner_radius=12, font=_font(14, "bold"),
-                  fg_color=th.TEAL, hover_color=th.TEAL_HOVER, command=ok).pack(side="right")
-    ctk.CTkButton(btns, text=cancel_text, height=40, corner_radius=12, font=_font(14, "bold"),
-                  fg_color=th.TEAL_SOFT, hover_color=th.BORDER, command=win.destroy).pack(side="right", padx=8)
-    _modal(win, parent)
-    return out["v"]
+    d.button(ok_text, None, "primary", command=collect)
+    d.button(cancel_text, None, "secondary", command=lambda: None)
+    first = next((w for w in widgets.values() if isinstance(w, ctk.CTkEntry)), None)
+    if first:
+        d.after(150, first.focus_set)
+    return d.run()
 
 
-def help_window(parent, title: str, items: list[tuple[str, str]], close_text: str) -> None:
-    win = ctk.CTkToplevel(parent)
-    win.title(title)
-    win.configure(fg_color=th.BG)
-    _center(win, parent, 700, 640)
-    ctk.CTkLabel(win, text=title, font=_font(22, "bold"), text_color=th.YELLOW, anchor="w").pack(
-        fill="x", padx=24, pady=(18, 6)
-    )
-    sc = ctk.CTkScrollableFrame(win, fg_color=th.SURFACE, corner_radius=16)
-    sc.pack(fill="both", expand=True, padx=20, pady=(0, 10))
+def _do_browse(e, fn) -> None:
+    res = fn()
+    if res:
+        e.delete(0, "end")
+        e.insert(0, res)
+
+
+def show_text(parent, title: str, text: str, close_text: str, copy_text: str = "", width: int = 760,
+              extra: list[tuple[str, Callable]] | None = None, height: int = 420) -> None:
+    d = Dialog(parent, title, width)
+    box = ctk.CTkTextbox(d.body, height=height, font=th.mono(12), fg_color=th.LOG_BG, border_color=th.BORDER,
+                         border_width=1, text_color=th.TEXT, corner_radius=8, wrap="none")
+    box.pack(fill="both", expand=True)
+    box.insert("1.0", text)
+    box.configure(state="disabled")
+    d.button(close_text, None, "primary")
+    if copy_text:
+        def cp():
+            parent.clipboard_clear()
+            parent.clipboard_append(text)
+
+        d.button(copy_text, None, "secondary", "copy", command=cp, keep=True)
+    for t, fn in extra or []:
+        d.button(t, None, "secondary", command=fn, keep=True)
+    d.run()
+
+
+def help_window(parent, title: str, items: list[tuple[str, str]], close_text: str, shortcuts: list[tuple[str, str]] | None = None,
+                shortcuts_title: str = "") -> None:
+    d = Dialog(parent, title, 760)
+    sc = ctk.CTkScrollableFrame(d.body, fg_color=th.SURFACE, corner_radius=12, height=520)
+    sc.pack(fill="both", expand=True)
+    if shortcuts:
+        c = ctk.CTkFrame(sc, fg_color=th.SURFACE2, corner_radius=10)
+        c.pack(fill="x", padx=6, pady=6)
+        label(c, shortcuts_title, 14, "bold").pack(fill="x", padx=14, pady=(10, 4))
+        g = ctk.CTkFrame(c, fg_color="transparent")
+        g.pack(fill="x", padx=14, pady=(0, 10))
+        g.columnconfigure(1, weight=1)
+        for i, (k, v) in enumerate(shortcuts):
+            ctk.CTkLabel(g, text=k, font=th.mono(12), text_color=th.accent(), anchor="w", width=190).grid(row=i, column=0, sticky="w", pady=1)
+            ctk.CTkLabel(g, text=v, font=F(12), text_color=th.MUTED, anchor="w", justify="left", wraplength=470).grid(row=i, column=1, sticky="w", pady=1)
     for head, body in items:
-        card = ctk.CTkFrame(sc, fg_color=th.CARD, corner_radius=14)
-        card.pack(fill="x", padx=6, pady=6)
-        ctk.CTkLabel(card, text=head, font=_font(15, "bold"), text_color=th.TEXT, anchor="w", justify="left",
-                     wraplength=600).pack(fill="x", padx=16, pady=(12, 2))
-        ctk.CTkLabel(card, text=body, font=_font(13), text_color=th.MUTED, anchor="w", justify="left",
-                     wraplength=600).pack(fill="x", padx=16, pady=(0, 12))
-    ctk.CTkButton(win, text=close_text, height=40, corner_radius=12, font=_font(14, "bold"),
-                  fg_color=th.TEAL, hover_color=th.TEAL_HOVER, command=win.destroy).pack(pady=(0, 16))
-    win.transient(parent)
-    try:
-        win.after(100, win.focus_force)
-    except Exception:
-        pass
+        c = ctk.CTkFrame(sc, fg_color=th.SURFACE2, corner_radius=10)
+        c.pack(fill="x", padx=6, pady=6)
+        label(c, head, 14, "bold", wraplength=640, justify="left").pack(fill="x", padx=14, pady=(10, 2))
+        label(c, body, 12, color=th.MUTED, wraplength=640, justify="left").pack(fill="x", padx=14, pady=(0, 10))
+    d.button(close_text, None, "primary")
+    d.run()
