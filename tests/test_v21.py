@@ -116,3 +116,42 @@ def test_layout_has_no_overlaps_or_cut_text(w, h, scale, tmp_path):
     r = subprocess.run([sys.executable, str(ROOT / "tools" / "qa_layout.py"), str(w), str(h), scale, str(tmp_path)],
                        capture_output=True, text=True, timeout=240, env=env)
     assert r.returncode == 0, r.stdout[-2500:] + r.stderr[-800:]
+
+
+@needs_x
+def test_no_feature_is_hidden_by_default(tmp_path, monkeypatch):
+    """A v0.2.1 não esconde nada: macros, cópia/restauro, rede/idioma por app, inspecção, cor, copiar ecrã, ecrã inteiro."""
+    from apkit import widgets
+
+    shown = []
+    monkeypatch.setattr(widgets.PopupMenu, "show", lambda self, x, y: shown.append(self))
+    a = make_app(tmp_path, monkeypatch)
+    try:
+        assert wait_until(a, lambda: a.device_ready, 40)
+        e = a.cfg.apps[0]
+        a.app_menu(e, a.cards[e.package].b_more)
+        texts = " | ".join(i.get("text", "") for i in shown[-1].items)
+        from apkit.i18n import T
+
+        for k in ("more.locale", "more.net_off", "more.net_on", "more.backup", "more.restore"):
+            assert T(k) in texts, k
+        a.mirror_context(10, 10, use_point=False)
+        texts = " | ".join(i.get("text", "") for i in shown[-1].items)
+        for k in ("ctx.inspect", "ctx.color", "ctx.coords", "ctx.copy_screen", "tool.fullscreen"):
+            assert T(k) in texts, k
+        a.show_page("device")
+        pump(a, 0.3)
+        assert T("macro.open") in " ".join(w.cget("text") for w in _all_buttons(a.pages["device"]))
+    finally:
+        close_app(a)
+
+
+def _all_buttons(w, out=None):
+    import customtkinter as ctk
+
+    out = [] if out is None else out
+    for c in w.winfo_children():
+        if isinstance(c, ctk.CTkButton):
+            out.append(c)
+        _all_buttons(c, out)
+    return out

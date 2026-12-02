@@ -39,8 +39,7 @@ que podes mostrar ou ocultar. Por omissão o ecrã abre na **janela do scrcpy** 
     Claro, Pastel, Azul-nocturno, Grafite, Sépia/Papel, Alto contraste) e cor de destaque por tema; idioma PT/EN; janela;
     opções do ecrã (resolução, bit rate, ecrã desligado, mostrar toques, áudio, abrir ao ligar, botão direito, método de
     gravação); pasta de saída; registo de erros; actualizações (opcional, desligado por omissão); repor predefinições; **Sobre**
-    (créditos e licenças do scrcpy); **Funções experimentais** (desligado por omissão: macros, copiar/restaurar dados, rede e idioma por
-    app, inspecção/cor/copiar ecrã); **Diagnóstico (ZIP)** com registos (`%APPDATA%\APKit\logs`), versões do adb/scrcpy e o último erro do scrcpy.
+    (créditos e licenças do scrcpy); **Diagnóstico (ZIP)** com registos (`%APPDATA%\APKit\logs`), versões do adb/scrcpy e o último erro do scrcpy.
 
 ### Atalhos
 `Ctrl+1…4` separadores · `Ctrl+,` definições · `F5` actualizar · `Ctrl+M` mostrar/ocultar o ecrã · `Ctrl+Shift+S` captura ·

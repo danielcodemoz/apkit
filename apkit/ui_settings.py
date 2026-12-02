@@ -352,15 +352,6 @@ class SettingsMixin:
         self.update_lbl.pack(side="left", padx=10)
         label(b, T("set.update_note"), 11, color=th.FAINT, wraplength=380, justify="left").pack(anchor="w", pady=(2, 8))
         separator(b).pack(fill="x", pady=8)
-        ex = tk.BooleanVar(value=self.cfg.experimental)
-
-        def on_exp():
-            self.cfg.experimental = ex.get()
-            self.save_cfg()
-            self.rebuild_ui("settings")
-
-        self._row(b, T("set.experimental"), lambda p: switch(p, "", ex, command=on_exp, width=44))
-        label(b, T("set.experimental_hint"), 11, color=th.FAINT, wraplength=360, justify="left").pack(anchor="w", pady=(0, 4))
         separator(b).pack(fill="x", pady=8)
         tp = [("system", T("set.tools_pref_system")), ("bundled", T("set.tools_pref_bundled"))]
         tv = tk.StringVar(value=dict(tp)[self.cfg.tools_prefer])
@@ -424,7 +415,7 @@ class SettingsMixin:
     def export_diagnostic(self):
         self.toast(T("diag.working"), "info", 20)
         extra = {"Janela": "%dx%d" % (self.winfo_width(), self.winfo_height()), "Escala Tk": "%.2f" % float(self.tk.call("tk", "scaling")),
-                 "Modo do ecrã": self.cfg.mirror_mode + (" (experimental)" if self.cfg.experimental else ""),
+                 "Modo do ecrã": self.cfg.mirror_mode,
                  "Telemóvel": "%s" % (self.dev_info or "(nenhum)")}
 
         def done(p):

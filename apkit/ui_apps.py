@@ -595,13 +595,13 @@ class AppsMixin:
             dict(sep=True),
             dict(text=T("more.deeplink"), icon="link", command=lambda: self.app_intent(e), enabled=on),
             dict(text=T("more.activity"), icon="bolt", command=lambda: self.app_activity(e), enabled=on),
-            dict(text=T("more.locale"), exp=True, icon="globe", command=lambda: self.app_locale(e), enabled=on),
-            dict(text=T("more.net_off"), exp=True, icon="signal", command=lambda: self.app_network(e, False), enabled=on),
-            dict(text=T("more.net_on"), exp=True, icon="wifi", command=lambda: self.app_network(e, True), enabled=on),
+            dict(text=T("more.locale"), icon="globe", command=lambda: self.app_locale(e), enabled=on),
+            dict(text=T("more.net_off"), icon="signal", command=lambda: self.app_network(e, False), enabled=on),
+            dict(text=T("more.net_on"), icon="wifi", command=lambda: self.app_network(e, True), enabled=on),
             dict(sep=True),
             dict(text=T("more.export_apk"), icon="download", command=lambda: self.app_export_apk(e), enabled=on),
-            dict(text=T("more.backup"), exp=True, icon="box", command=lambda: self.app_backup(e), enabled=on),
-            dict(text=T("more.restore"), exp=True, icon="upload", command=lambda: self.app_restore(e), enabled=on),
+            dict(text=T("more.backup"), icon="box", command=lambda: self.app_backup(e), enabled=on),
+            dict(text=T("more.restore"), icon="upload", command=lambda: self.app_restore(e), enabled=on),
             dict(text=T("more.memory"), icon="pulse", command=lambda: self.app_memory(e), enabled=on),
             dict(sep=True),
             dict(text=T("more.report_txt"), icon="file", command=lambda: self.export_status_txt(e)),
@@ -618,13 +618,7 @@ class AppsMixin:
             dict(text=T("btn.choose_apk"), icon="file", command=lambda: self.choose_apk_for(e)),
             dict(text=T("btn.remove"), icon="x", kind="danger", command=lambda: self.remove_app(e)),
         ]
-        items = [i for i in items if not i.get("exp") or self.cfg.experimental]
-        clean: list = []
-        for i in items:  # sem separadores duplicados
-            if i.get("sep") and (not clean or clean[-1].get("sep")):
-                continue
-            clean.append(i)
-        m = popup_below(widget, clean, 250, align="right")
+        m = popup_below(widget, items, 250, align="right")
         self._menus.append(m)
 
     # ------------------------------------------------------------------ diálogos por app

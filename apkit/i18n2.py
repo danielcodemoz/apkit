@@ -487,3 +487,9 @@ N.update({
     "mir.idle_hint": ("O ecrã abre numa janela própria (scrcpy), como na v0.1. Se não abrir, o motivo aparece aqui e podes exportar o Diagnóstico.",
                       "The screen opens in its own window (scrcpy), as in v0.1. If it does not open, the reason shows here and you can export Diagnostics."),
 })
+
+N.update({
+    "ctx.pick_point": ("Escolher ponto do ecrã", "Pick a screen point"),
+    "ctx.pick_point_d": ("Indica as coordenadas no telemóvel (píxeis). No modo incorporado, clica com o botão direito no ponto.",
+                         "Enter the phone coordinates (pixels). In embedded mode, right-click the point instead."),
+})

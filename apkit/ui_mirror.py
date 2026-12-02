@@ -518,11 +518,25 @@ class MirrorMixin:
         widget.update_idletasks()
         self.mirror_context(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height() + 4, use_point=False)
 
+    def with_point(self, pt, fn):
+        """Inspeccionar/cor/coordenadas precisam de um ponto: vem do clique (modo incorporado) ou pergunta-se (janela do scrcpy)."""
+        if pt is None:
+            w, h = self.device_wh()
+            res = dialogs.form(self, T("ctx.pick_point"), [dict(key="x", label="X (0–%d)" % (w - 1), value=str(w // 2)),
+                                                          dict(key="y", label="Y (0–%d)" % (h - 1), value=str(h // 2))],
+                               T("btn.ok"), T("btn.cancel"), intro=T("ctx.pick_point_d"))
+            try:
+                pt = (max(0, min(int(res["x"]), w - 1)), max(0, min(int(res["y"]), h - 1))) if res else None
+            except (ValueError, KeyError):
+                pt = None
+            if pt is None:
+                return
+        fn(pt)
+
     def mirror_context(self, x: int, y: int, use_point: bool = True):
         pt = self.device_point_at(x, y) if use_point else None
         d = self.device_ready
         rec_on = self.rec is not None
-        exp = self.cfg.experimental
         items = [
             dict(header=T("ctx.nav") + ("  ·  %d, %d" % pt if pt else "")),
             dict(text=T("tool.back"), icon="back", command=lambda: self.press("back"), enabled=d),
@@ -532,7 +546,7 @@ class MirrorMixin:
             dict(text=T("btn.screenshot"), icon="camera", command=self.take_screenshot, enabled=d),
             dict(text=T("btn.rec_stop_short") if rec_on else T("btn.rec_start"), icon="stop" if rec_on else "record",
                  command=self.toggle_record, enabled=d),
-        ] + ([dict(text=T("ctx.copy_screen"), icon="copy", command=self.copy_screen, enabled=d)] if exp else []) + [
+            dict(text=T("ctx.copy_screen"), icon="copy", command=self.copy_screen, enabled=d),
             dict(sep=True),
             dict(text=T("tool.rotate"), icon="rotate", command=self.rotate_screen, enabled=d),
             dict(text=T("tool.screen"), icon="screen_off", command=self.toggle_screen, enabled=d),
@@ -542,18 +556,17 @@ class MirrorMixin:
             dict(sep=True),
             dict(text=T("ctx.paste"), icon="copy", command=self.paste_dialog, enabled=d),
             dict(text=T("ctx.link"), icon="link", command=self.link_dialog, enabled=d),
-        ] + ([
             dict(sep=True),
-            dict(text=T("ctx.inspect"), icon="search", command=lambda: self.inspect_at(pt), enabled=d and pt is not None),
-            dict(text=T("ctx.color"), icon="palette", command=lambda: self.pick_color(pt), enabled=d and pt is not None),
-            dict(text=T("ctx.coords"), icon="cursor", command=lambda: self.copy_coords(pt), enabled=pt is not None),
-        ] if exp else []) + [
+            dict(text=T("ctx.inspect"), icon="search", command=lambda: self.with_point(pt, self.inspect_at), enabled=d),
+            dict(text=T("ctx.color"), icon="palette", command=lambda: self.with_point(pt, self.pick_color), enabled=d),
+            dict(text=T("ctx.coords"), icon="cursor", command=lambda: self.with_point(pt, self.copy_coords), enabled=d),
             dict(sep=True),
             dict(text=T("ctx.touches"), icon="touch", check=self.touches_on, command=self.toggle_touches, enabled=d),
             dict(text=T("tool.vol_up"), icon="volume_up", command=lambda: self.press("vol_up"), enabled=d),
             dict(text=T("tool.vol_down"), icon="volume_down", command=lambda: self.press("vol_down"), enabled=d),
             dict(text=T("ctx.on_top"), icon="pin", check=self.cfg.always_on_top, command=self.toggle_on_top),
-        ] + ([dict(text=T("tool.fullscreen"), icon="fullscreen", command=self.toggle_fullscreen)] if self.embedded_mode() else [])
+            dict(text=T("tool.fullscreen"), icon="fullscreen", command=self.toggle_fullscreen),
+        ]
         m = PopupMenu(self, items, 270)
         self._menus.append(m)
         m.show(x, y)

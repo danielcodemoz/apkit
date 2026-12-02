@@ -160,11 +160,10 @@ class DeviceMixin:
         btn(row2, T("dev.paste"), self.paste_text, "secondary", "copy", height=34).pack(side="left", padx=(8, 0))
 
         # --- macros
-        if self.cfg.experimental:
-            c6, b6 = self._section(sc, T("dev.macros") + " (" + T("set.exp_tag") + ")", "cursor")
-            c6.grid(row=2, column=1, sticky="nsew", padx=6, pady=6)
-            label(b6, T("macro.intro"), 12, color=th.MUTED, wraplength=400, justify="left").pack(anchor="w", pady=(0, 8))
-            btn(b6, T("macro.open"), self.macros_dialog, "secondary", "list", height=34).pack(anchor="w")
+        c6, b6 = self._section(sc, T("dev.macros"), "cursor")
+        c6.grid(row=2, column=1, sticky="nsew", padx=6, pady=6)
+        label(b6, T("macro.intro"), 12, color=th.MUTED, wraplength=400, justify="left").pack(anchor="w", pady=(0, 8))
+        btn(b6, T("macro.open"), self.macros_dialog, "secondary", "list", height=34).pack(anchor="w")
 
         # --- terminal
         c7, b7 = self._section(sc, T("dev.terminal"), "terminal")

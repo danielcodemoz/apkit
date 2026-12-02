@@ -97,9 +97,6 @@ def _run_menus(app, menus):
 def test_every_button_and_menu_item_runs_without_errors(exercised):
     app, menus, h = exercised
     assert wait_until(app, lambda: app.device_ready, 40)
-    app.cfg.experimental = True  # também as funções experimentais
-    app.rebuild_ui("apps")
-    pump(app, 0.5)
     skipped = {"Repor", "Reset"}
     for page in ("apps", "device", "errors", "files", "settings"):
         app.show_page(page)

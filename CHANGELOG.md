@@ -35,8 +35,8 @@ corta o que era pesado ou arriscado.
 ### Novo
 - **Diagnóstico (ZIP)** (Definições e diálogo de erro do ecrã): registos, versões e origem do adb/scrcpy, `adb devices`, definições
   e o último erro do scrcpy, em `Downloads\APKit\Diagnóstico\`.
-- **Funções experimentais** (Definições, desligado por omissão): macros, copiar/restaurar dados, rede e idioma por app, inspecção
-  de elementos, cor do pixel, copiar ecrã e ecrã inteiro do modo incorporado. Ainda não validadas num telemóvel real.
+- Inspecção de elemento, cor do pixel e coordenadas funcionam também com a janela do scrcpy (pedem o ponto X/Y quando não vêm de um clique).
+- Definições › Ecrã do telemóvel › «Incorporado (experimental)»: opcional, com recuo automático para a janela normal. Nenhuma função foi removida ou escondida.
 - O CI corre o **scrcpy real** com as opções que o APKit gera (e um número de série falso) e falha se alguma opção for rejeitada.
 - Testes de regressão dos fluxos essenciais (detectar telemóvel, instalar APK, abrir o ecrã pelo caminho por omissão, falha visível),
   auditoria que carrega em todos os botões e itens de menu, limites de memória, migração de definições e geometria.
