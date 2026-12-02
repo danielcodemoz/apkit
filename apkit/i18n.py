@@ -89,6 +89,7 @@ S: dict[str, dict[str, str]] = {
     "card.apk_ver": {"pt": "APK: versão {v} ({c})", "en": "APK: version {v} ({c})"},
     "card.apk_missing": {"pt": "APK: ficheiro não encontrado", "en": "APK: file not found"},
     "card.apk_unreadable": {"pt": "APK: ficheiro ilegível", "en": "APK: unreadable file"},
+    "card.apk_bundle": {"pt": "APK: pacote dividido ({name})", "en": "APK: split package ({name})"},
     "card.apk_none": {"pt": "APK: nenhum escolhido", "en": "APK: none chosen"},
     "badge.offline": {"pt": "sem telemóvel", "en": "no phone"},
     "badge.not_installed": {"pt": "não instalada", "en": "not installed"},

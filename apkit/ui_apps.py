@@ -114,6 +114,8 @@ class AppCard(ctk.CTkFrame):
             self.v_apk.configure(text=T("card.apk_none"))
         elif not Path(e.apk).exists():
             self.v_apk.configure(text=T("card.apk_missing"), text_color=th.WARN)
+        elif bundle.is_bundle(e.apk):
+            self.v_apk.configure(text=T("card.apk_bundle", name=Path(e.apk).name), text_color=th.MUTED)
         elif ai:
             self.v_apk.configure(text=T("card.apk_ver", v=ai.version_name or "?", c=ai.version_code), text_color=th.MUTED)
         else:
@@ -367,7 +369,7 @@ class AppsMixin:
         self._versions_due = 0
         self._wake.set()
 
-    def _install_work(self, path: str, dg: bool, uninstall_first: bool = False):
+    def _install_work(self, path: str, dg: bool, uninstall_first: bool = False, keep_data: bool = False):
         """Executado numa thread. Devolve (info, resultado)."""
         plan = None
         try:
@@ -379,8 +381,8 @@ class AppsMixin:
         except (ApkError, Exception) as ex:
             return None, ex
         try:
-            if uninstall_first:
-                self.adb.uninstall(info.package)
+            if uninstall_first:  # só depois de o APK/pacote ter sido lido com sucesso (acima)
+                self.adb.uninstall(info.package, keep_data=keep_data)
             if plan:
                 res = self.adb.install_multiple(plan.apks, dg)
                 if res.ok:
@@ -538,8 +540,8 @@ class AppsMixin:
             return
 
         def work():
-            self.adb.uninstall(e.package, keep_data=True)
-            return self._install_work(e.apk, True)
+            # o APK é validado antes de desinstalar: um ficheiro estragado já não deixa a app removida
+            return self._install_work(e.apk, True, uninstall_first=True, keep_data=True)
 
         def done(out):
             self.set_busy(e.package)
