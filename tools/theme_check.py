@@ -15,7 +15,11 @@ OUT = Path(sys.argv[1])
 PAGES = sys.argv[2:] or ["device", "apps", "errors", "files", "settings"]
 OUT.mkdir(parents=True, exist_ok=True)
 MODE = os.environ.get("TC_MODE", "")  # "fresh:<tema>" corre só a parte «de raiz» num processo próprio
-tmp = Path(tempfile.mkdtemp(prefix="apkit-tc-"))
+import shutil  # noqa: E402
+
+tmp = Path(tempfile.gettempdir()) / "apkit-tc-fixed"  # caminho igual em todos os processos (aparece no texto das Definições)
+shutil.rmtree(tmp, ignore_errors=True)
+tmp.mkdir(parents=True)
 os.environ.update(APKIT_APPDATA=str(tmp / "ad"), APKIT_HOME=str(tmp / "home"), APKIT_DOWNLOADS=str(tmp / "dl"),
                   FAKE_ADB_STATE=str(tmp / "st"), APKIT_ADB=str(ROOT / "tests/fake/adb"), APKIT_SCRCPY=str(ROOT / "tests/fake/scrcpy"),
                   APKIT_NO_UPDATE_CHECK="1")

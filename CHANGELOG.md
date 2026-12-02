@@ -40,8 +40,8 @@ demorava; botões e pastas pequenos; faltavam exemplos no Terminal e nas Macros;
   e corrigida com `SetWindowPos`) e escala com o ecrã.
 - Fica visível **só o mínimo (1 s)** e sai logo que a primeira página está pronta; as outras páginas constroem-se depois, **com a
   janela já aberta e só quando o utilizador está parado**. A animação continua durante a construção.
-- Medido (Xvfb + adb falso, 3 corridas): ecrã inicial visível **__SPL_BEFORE__ s → __SPL_AFTER__ s**; arranque total
-  **__TOT_BEFORE__ s → __TOT_AFTER__ s** (`tools/measure_startup.py`).
+- Medido (Xvfb + adb falso, 3 corridas): ecrã inicial visível **4,06 s → 1,52 s**; arranque total
+  **4,43 s → 1,85 s** (`tools/measure_startup.py`).
 
 ### 4. Botões de controlo, dicas e Ficheiros legíveis
 - Botões do ecrã: **40 px de altura, ícones de 22 px**, 14 botões em 2 filas de 7 (novo: «Definições rápidas»).
@@ -60,9 +60,10 @@ demorava; botões e pastas pequenos; faltavam exemplos no Terminal e nas Macros;
 - Antes, trocar de tema **reconstruía toda a interface** (2,4–5,1 s medidos; as Definições apareciam com blocos vazios).
   Agora as cores dos widgets são **objectos vivos** (`theme.Col`) alterados no mesmo sítio, os ícones são repintados a partir
   de máscaras, e só se redesenham os widgets visíveis (as outras páginas repintam-se quando se abrem). **Nada é reconstruído.**
-- Medido nos 8 temas, página Definições (Xvfb): **mediana __TH_AFTER__ ms** (máx. __TH_MAX__ ms) contra __TH_BEFORE__ ms
+- Medido nos 8 temas, página Definições (Xvfb): **mediana 140 ms** (máx. 155 ms) contra 3 508 ms (2,4–5,1 s)
   (`tools/measure_theme.py`). `tools/theme_check.py` compara pixel a pixel a interface recolorida com uma construída de raiz em
-  cada tema: **0 píxeis diferentes** em todas as páginas.
+  cada tema: **0 píxeis de cor diferentes** em 35 capturas (5 páginas × 7 temas); só restam ~500 px (0,05 %) nos
+  gráficos ao vivo da página Dispositivo, que são dados do telemóvel e não cores.
 
 ### Auditoria de funções (contra o adb falso; adb sempre em threads)
 Ver o ecrã, instalar/desinstalar, abrir/parar, limpar dados/cache, Ficheiros (listar/enviar/receber), Terminal, Macros,
