@@ -430,44 +430,47 @@ class SettingsMixin:
 
     # ------------------------------------------------------------------ Sobre
     def about_dialog(self):
+        """Sobre: pequeno e de tamanho fixo; licenças e avisos ficam atrás de botões (janelas com texto deslizável)."""
         sm = tools.scrcpy_meta()
-        d = dialogs.Dialog(self, T("about.title"), 640)
+        d = dialogs.Dialog(self, T("about.title"), 460, heading=" ")
+        d.winfo_children()[0].pack_forget()  # sem título grande repetido: o cabeçalho é o próprio logótipo
         top = ctk.CTkFrame(d.body, fg_color="transparent")
-        top.pack(fill="x")
-        from PIL import ImageTk  # noqa: F401
+        top.pack(fill="x", pady=(4, 0))
         from . import icon as iconmod
 
-        im = iconmod.make_icon(72)
-        self._about_img = ctk.CTkImage(light_image=im, dark_image=im, size=(72, 72))
+        im = iconmod.make_icon(56)
+        self._about_img = ctk.CTkImage(light_image=im, dark_image=im, size=(56, 56))
         ctk.CTkLabel(top, text="", image=self._about_img).pack(side="left")
         tt = ctk.CTkFrame(top, fg_color="transparent")
         tt.pack(side="left", padx=14)
-        label(tt, "APKit %s" % __version__, 22, "bold").pack(anchor="w")
-        label(tt, T("about.tag"), 13, color=th.MUTED).pack(anchor="w")
+        label(tt, "APKit %s" % __version__, 20, "bold").pack(anchor="w")
         label(tt, "© 2026 Daniel Marcos", 12, color=th.FAINT).pack(anchor="w")
-        separator(d.body).pack(fill="x", pady=12)
-        label(d.body, T("about.third"), 13, "bold").pack(anchor="w")
-        txt = ("scrcpy %s — Genymobile / Romain Vimont\n© 2018 Genymobile · © 2018-2026 Romain Vimont\n"
-               "Apache License 2.0 — %s\n\nadb (Android Debug Bridge) — © The Android Open Source Project (Apache-2.0),\n"
-               "Android SDK Platform-Tools — %s\n\nFFmpeg (LGPL), SDL3 (zlib), libusb (LGPL), customtkinter (MIT),\n"
-               "tkinterdnd2 (MIT), Pillow (HPND)." % (sm.get("version", "?"), sm.get("homepage", ""), "https://developer.android.com/studio/terms"))
-        label(d.body, txt, 12, color=th.MUTED, justify="left", wraplength=590).pack(anchor="w", pady=(4, 8))
-        label(d.body, T("about.notmod"), 11, color=th.FAINT, justify="left", wraplength=590).pack(anchor="w")
+        label(d.body, T("about.tag"), 12, color=th.MUTED, justify="left", wraplength=410).pack(anchor="w", pady=(10, 6))
+        separator(d.body).pack(fill="x", pady=(2, 8))
+        label(d.body, "scrcpy %s (Apache-2.0) · adb · FFmpeg · SDL3 · libusb\ncustomtkinter · tkinterdnd2 · Pillow" % sm.get("version", "?"),
+              11, color=th.MUTED, justify="left", wraplength=410).pack(anchor="w")
+
+        def notices():
+            txt = ("scrcpy %s — Genymobile / Romain Vimont\n© 2018 Genymobile · © 2018-2026 Romain Vimont\n"
+                   "Apache License 2.0 — %s\n\nadb (Android Debug Bridge) — © The Android Open Source Project (Apache-2.0),\n"
+                   "Android SDK Platform-Tools — %s\n\nFFmpeg (LGPL), SDL3 (zlib), libusb (LGPL), customtkinter (MIT),\n"
+                   "tkinterdnd2 (MIT), Pillow (HPND).\n\n%s" % (sm.get("version", "?"), sm.get("homepage", ""),
+                                                           "https://developer.android.com/studio/terms", T("about.notmod")))
+            dialogs.show_text(self, T("about.third"), txt, T("btn.close"), T("btn.copy"), width=620, height=300)
 
         def view(rel_candidates, title):
             base = tools.resource_dir()
             for rel in rel_candidates:
                 p = base / rel
                 if p.exists():
-                    dialogs.show_text(self, title, p.read_text(encoding="utf-8", errors="replace"), T("btn.close"), T("btn.copy"), width=800, height=480)
+                    dialogs.show_text(self, title, p.read_text(encoding="utf-8", errors="replace"), T("btn.close"), T("btn.copy"), width=800, height=400)
                     return
             self.toast(T("about.missing"), "warn")
 
         d.button(T("btn.close"), None, "primary")
-        d.button(T("about.licence"), None, "secondary", "file", keep=True,
+        d.button(T("about.b_third"), None, "secondary", None, keep=True, command=notices)
+        d.button(T("about.b_lic"), None, "secondary", None, keep=True,
                  command=lambda: view(["third_party/licenses/scrcpy-LICENSE-Apache-2.0.txt", "licenses/scrcpy-LICENSE-Apache-2.0.txt"], "scrcpy — Apache License 2.0"))
-        d.button(T("about.notices"), None, "secondary", "list", keep=True,
+        d.button(T("about.b_notices"), None, "secondary", None, keep=True,
                  command=lambda: view(["THIRD-PARTY-NOTICES.md"], "THIRD-PARTY-NOTICES"))
-        d.button("scrcpy ↗", None, "secondary", "external", keep=True,
-                 command=lambda: __import__("webbrowser").open(sm.get("homepage", "https://github.com/Genymobile/scrcpy")))
         d.run()

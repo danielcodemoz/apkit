@@ -3,6 +3,9 @@
 N: dict[str, tuple[str, str]] = {
     # --- Sobre
     "about.title": ("Sobre o APKit", "About APKit"),
+    "about.b_third": ("Componentes", "Components"),
+    "about.b_lic": ("Licença", "Licence"),
+    "about.b_notices": ("Avisos", "Notices"),
     "about.tag": ("Testar apps Android no telemóvel, sem complicações.", "Test Android apps on your phone, hassle-free."),
     "about.third": ("Componentes de terceiros", "Third-party components"),
     "about.notmod": ("O scrcpy é distribuído sem modificações, com a sua licença Apache-2.0. O adb faz parte das Android SDK Platform-Tools e é usado ao abrigo dos termos do Android SDK. O texto completo está nos ficheiros LICENSE, NOTICE e THIRD-PARTY-NOTICES.",
