@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog
@@ -270,6 +271,10 @@ class SettingsMixin:
         self.apply_storage(self.storage_e.get().strip())
 
     def apply_storage(self, d: str):
+        d = os.path.expandvars(os.path.expanduser(d.strip())) if d else ""  # aceita %USERPROFILE%\\... e ~
+        if d and (not Path(d).is_absolute() or Path(d).is_file()):
+            self.toast(T("msg.storage_bad"), "err", 8)  # um caminho relativo dependia da pasta onde o APKit arrancou
+            return
         self.cfg.storage_dir = d
         paths.set_storage_root(d)
         self.save_cfg()

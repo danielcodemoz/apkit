@@ -254,6 +254,8 @@ N.update({
     "msg.settings_fail": ("Não consegui abrir as definições da app.", "Could not open the app settings."),
     "msg.settings_opened": ("Definições abertas no telemóvel.", "Settings opened on the phone."),
     "msg.storage_set": ("Os ficheiros vão para {path}", "Files will go to {path}"),
+    "msg.storage_bad": ("Indica o caminho completo da pasta (por exemplo C:\\Users\\Daniel\\Downloads\\APKit).",
+                        "Enter the full folder path (for example C:\\Users\\Daniel\\Downloads\\APKit)."),
     "msg.switching": ("A mudar de telemóvel…", "Switching phone…"),
     "msg.theme_applied": ("Tema «{name}» aplicado.", "Theme “{name}” applied."),
     "msg.touches_off": ("Toques escondidos.", "Touches hidden."),
