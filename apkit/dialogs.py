@@ -34,7 +34,10 @@ class Dialog(ctk.CTkToplevel):
             if command:
                 command()
             if not keep:
-                self.result = value
+                # `value=None` (ex.: «Fechar», ou o OK de um formulário cujo `command` já preencheu
+                # `self.result`) não pode apagar o resultado já definido.
+                if value is not None:
+                    self.result = value
                 self.close()
 
         b = btn(self.foot, text, go, kind, icon, height=36)
