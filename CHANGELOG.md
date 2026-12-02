@@ -16,7 +16,8 @@ corta o que era pesado ou arriscado.
 - **«Refresh» a cada segundo / consumo.** O monitor lançava ~3 processos `adb` por segundo (`ps -A`+`pidof` a cada 1,2 s,
   `dumpsys input`, `devices -l`, bateria/armazenamento/memória/pacotes) e **refazia toda a interface** em cada ciclo (a assinatura
   de estado nunca era gravada). Agora só corre `adb devices` (3 s; 10 s minimizado), o resto só **com o separador visível** e a ritmos
-  lentos, e a interface só se actualiza quando algo muda. O processo da app passou a ser detectado por evento (`Start proc` no logcat).
+  lentos, e a interface só se actualiza quando algo muda (medido sob Xvfb com adb simulado, parado: 176–212 → 21–27 processos adb/min
+  em Apps/Erros e 51 no Dispositivo; CPU da app 3,5–3,7 % → 0,7–0,95 %; CPU dos processos filhos 8–10,7 % → 1–2,2 %). O processo da app passou a ser detectado por evento (`Start proc` no logcat).
   O indicador «A correr» nunca funcionava: corrigido.
 - **Memória.** O registo do separador Erros nunca apagava linhas antigas depois de cheio (a caixa de texto crescia sem fim); a lista
   de pausa, o terminal e o histórico passaram a ter limite; o logcat é filtrado na origem (avisos+erros; informação só no separador
