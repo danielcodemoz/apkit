@@ -167,8 +167,12 @@ class FilesMixin:
         if not sel:
             return
         it = sel[0]
+        full = parsers.join_remote(self.fpath, it.name)
         if it.is_dir:
-            self.files_load(parsers.join_remote(self.fpath, it.name))
+            self.files_load(full)
+        elif it.link and self.need_device():
+            # ligação simbólica (ex.: «sdcard -> /storage/self/primary»): se apontar para uma pasta, entra nela
+            self.bg(lambda: self.adb.is_dir(full), lambda r: self.files_load(full) if r is True else self.files_pull())
         else:
             self.files_pull()
 

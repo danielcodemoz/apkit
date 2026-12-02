@@ -21,6 +21,7 @@ class Dialog(ctk.CTkToplevel):
         self.resizable(False, False)
         self.width = width
         self.result = None
+        self.on_close: Callable | None = None  # corre uma vez ao fechar (botão, Esc ou X da janela)
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.bind("<Escape>", lambda e: self.close())
         label(self, heading or title, 18, "bold").pack(fill="x", padx=24, pady=(20, 8))
@@ -34,7 +35,10 @@ class Dialog(ctk.CTkToplevel):
             if command:
                 command()
             if not keep:
-                self.result = value
+                # `value=None` (ex.: «Fechar», ou o OK de um formulário cujo `command` já preencheu
+                # `self.result`) não pode apagar o resultado já definido.
+                if value is not None:
+                    self.result = value
                 self.close()
 
         b = btn(self.foot, text, go, kind, icon, height=36)
@@ -42,6 +46,12 @@ class Dialog(ctk.CTkToplevel):
         return b
 
     def close(self):
+        cb, self.on_close = self.on_close, None
+        if cb:
+            try:
+                cb()
+            except Exception:
+                pass
         try:
             self.grab_release()
         except Exception:

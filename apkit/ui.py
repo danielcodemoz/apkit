@@ -220,11 +220,11 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         except Exception:
             log.exception("icon")
 
-    # ------------------------------------------------------------------ utilitários
     def report_callback_exception(self, exc, val, tb):
-        """Erros nos callbacks do Tk vão para o registo (e não só para a consola que o .exe não tem)."""
-        log.error("Tk callback", exc_info=(exc, val, tb))
+        """Erros dentro de callbacks do Tk: vão para o apkit.log (o stderr não existe no .exe sem consola)."""
+        log.error("excepção num callback da interface", exc_info=(exc, val, tb))
 
+    # ------------------------------------------------------------------ utilitários
     def post(self, fn):
         self._ui_q.put(fn)
 
@@ -600,6 +600,11 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
 
     # ------------------------------------------------------------------ ciclo
     def _pump(self):
+        # Reagenda ANTES de correr os callbacks: um callback que abre um diálogo modal (wait_window) corre um
+        # loop de eventos aninhado; se o reagendamento ficasse para o fim, a fila deixava de ser processada
+        # enquanto o diálogo estivesse aberto (ex.: o interruptor de permissões nunca recebia o resultado).
+        if not self._stop.is_set():
+            self.after(100, self._pump)
         try:
             for _ in range(60):
                 fn = self._ui_q.get_nowait()
@@ -613,8 +618,6 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             self.drain_log()
         except Exception:
             log.exception("log")
-        if not self._stop.is_set():
-            self.after(100, self._pump)
 
     def _tick(self):
         try:
@@ -637,6 +640,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self._stop.set()
         self._wake.set()
         try:
+            self.shutdown_device()
             self.shutdown_errors()
             self.shutdown_mirror()
             self.cfg.win_zoomed = (self.state() == "zoomed") if os.name == "nt" else bool(self.attributes("-zoomed"))
@@ -649,25 +653,29 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
 
 
 def setup_logging():
-    """Registo rotativo em %APPDATA%\\APKit\\logs\\apkit.log (3 x 512 kB) + erros do Tk."""
+    """apkit.log com rotação (1 MB x 3: um erro repetido a cada 2 s enchia o disco) e excepções não tratadas registadas
+    (no .exe sem consola o stderr não existe e os erros dos callbacks do Tk perdiam-se em silêncio)."""
     try:
         from logging.handlers import RotatingFileHandler
 
-        h = RotatingFileHandler(str(paths.log_file()), maxBytes=512 * 1024, backupCount=2, encoding="utf-8")
-        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(threadName)s %(message)s"))
         root = logging.getLogger()
-        root.setLevel(logging.INFO)
-        if not any(isinstance(x, RotatingFileHandler) for x in root.handlers):
+        if not any(isinstance(h, RotatingFileHandler) for h in root.handlers):
+            h = RotatingFileHandler(str(paths.log_file()), maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+            h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
             root.addHandler(h)
+        root.setLevel(logging.INFO)
     except Exception:
         pass
+
+    def hook(t, v, tb):
+        log.error("excepção não tratada", exc_info=(t, v, tb))
+
+    sys.excepthook = hook
+    threading.excepthook = lambda a: hook(a.exc_type, a.exc_value, a.exc_traceback)
 
 
 def main():
     setup_logging()
     log.info("APKit %s a arrancar", __version__)
-    import threading as _th
-
-    _th.excepthook = lambda a: log.error("thread %s", getattr(a.thread, "name", "?"), exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
     app = App()
     app.mainloop()

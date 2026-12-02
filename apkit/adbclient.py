@@ -1,10 +1,11 @@
 """Operações de alto nível sobre o adb (todas bloqueantes: chamar em threads)."""
 from __future__ import annotations
 
-import shutil
 import os
 import itertools
 import queue
+import shlex
+import shutil
 import subprocess
 import threading
 import time
@@ -12,6 +13,11 @@ from pathlib import Path
 
 from . import parsers, paths, tools
 from .parsers import Device, InstallResult, PkgDetails, PkgInfo
+
+
+def q(arg) -> str:
+    """Escapa um argumento para o shell do Android (sh/mksh): `'...'`, com `'` -> `'\\''`."""
+    return shlex.quote(str(arg))
 
 
 class AdbError(Exception):
@@ -55,7 +61,9 @@ class Adb:
             return tools.Result(127, "", "adb not found", missing=True)
 
     def shell(self, *args: str, timeout: float = 15.0) -> tools.Result:
-        return self.run("shell", *args, timeout=timeout)
+        """`adb shell <args>`. O adb junta os argumentos com espaços e o shell do telemóvel volta a
+        interpretá-los (`&`, `;`, `$`, `?`, aspas...), por isso cada um é escapado aqui."""
+        return self.run("shell", *[q(a) for a in args], timeout=timeout)
 
     def sh(self, command: str, timeout: float = 15.0) -> tools.Result:
         """Comando de shell numa só string (o telemóvel interpreta pipes, $(), etc.)."""
@@ -109,6 +117,9 @@ class Adb:
         r = self.shell("df", "-k", "/data", timeout=8)
         if r.ok:
             out["storage"] = parsers.parse_df(r.out)
+        cpu = self.cpu_stat()  # o gráfico de CPU do separador Dispositivo precisa disto
+        if cpu:
+            out["cpu_stat"] = cpu
         return out
 
     # -- ligação sem fios -----------------------------------------------------
@@ -146,7 +157,7 @@ class Adb:
         return parsers.parse_pm_path(r.out) if r.ok else []
 
     def remote_size(self, remote: str) -> int | None:
-        r = self.sh("stat -c %%s '%s' 2>/dev/null || ls -l '%s' 2>/dev/null" % (remote, remote), timeout=8)
+        r = self.sh("stat -c %%s %s 2>/dev/null || ls -l %s 2>/dev/null" % (q(remote), q(remote)), timeout=8)
         return parsers.parse_file_size(r.out)
 
     def pids(self, package: str) -> set[int]:
@@ -157,27 +168,31 @@ class Adb:
             pids = parsers.parse_ps_pids(r.out, package) if r.ok else set()
         return pids
 
-    def install(self, apk: str, downgrade: bool = False) -> InstallResult:
+    def install(self, apk: str, downgrade: bool = False, test_only: bool = False) -> InstallResult:
         args = ["install", "-r"]
         if downgrade:
             args.append("-d")
+        if test_only:  # APKs «testOnly» (builds do Android Studio) só se instalam com -t
+            args.append("-t")
         args.append(apk)
         r = self.run(*args, timeout=300)
         if r.timed_out:
             return InstallResult(False, "TIMEOUT", "timeout")
         return parsers.parse_install_result(r.text)
 
-    def install_multiple(self, apks: list[str], downgrade: bool = False) -> InstallResult:
+    def install_multiple(self, apks: list[str], downgrade: bool = False, test_only: bool = False) -> InstallResult:
         args = ["install-multiple", "-r"]
         if downgrade:
             args.append("-d")
+        if test_only:
+            args.append("-t")
         r = self.run(*args, *apks, timeout=600)
         if r.timed_out:
             return InstallResult(False, "TIMEOUT", "timeout")
         return parsers.parse_install_result(r.text)
 
     def push(self, local: str, remote: str) -> bool:
-        self.sh("mkdir -p '%s'" % remote.rsplit("/", 1)[0], timeout=10)
+        self.sh("mkdir -p %s" % q(remote.rsplit("/", 1)[0] or "/"), timeout=10)
         return self.run("push", local, remote, timeout=600).ok
 
     def uninstall(self, package: str, keep_data: bool = False) -> tuple[bool, str]:
@@ -206,7 +221,8 @@ class Adb:
             args += ["-p", package]
         r = self.shell(*args, timeout=20)
         text = r.text
-        bad = any(k in text for k in ("Error", "Exception", "does not exist", "unable to resolve", "Warning: Activity not started"))
+        # «Warning: Activity not started, its current task has been brought to the front» é sucesso (a app já estava aberta)
+        bad = any(k in text for k in ("Error", "Exception", "does not exist", "unable to resolve"))
         return (r.ok and not bad), text
 
     def force_stop(self, package: str) -> bool:
@@ -221,7 +237,7 @@ class Adb:
         r = self.shell("pm", "clear", "--cache-only", package, timeout=30)
         if parsers.parse_success(r.out):
             return True, r.text
-        r2 = self.sh("run-as %s sh -c 'rm -rf cache/* code_cache/*' 2>&1; echo rc=$?" % package, timeout=20)
+        r2 = self.sh("run-as %s sh -c 'rm -rf cache/* code_cache/*' 2>&1; echo rc=$?" % q(package), timeout=20)
         if "rc=0" in r2.out:
             return True, r2.text
         return False, (r.text + "\n" + r2.text).strip()
@@ -238,7 +254,10 @@ class Adb:
 
     def set_app_locale(self, package: str, locale: str) -> tuple[bool, str]:
         """Idioma por app (Android 13+). locale vazio = voltar ao do sistema."""
-        r = self.shell("cmd", "locale", "set-app-locales", package, "--locales", locale if locale else "", timeout=15)
+        args = ["cmd", "locale", "set-app-locales", package]
+        if locale:  # sem `--locales` o Android volta ao idioma do sistema (um argumento vazio perdia-se no adb)
+            args += ["--locales", locale]
+        r = self.shell(*args, timeout=15)
         return r.ok and "Exception" not in r.text and "Error" not in r.text, r.text
 
     def set_app_network(self, package: str, enabled: bool) -> tuple[bool, str]:
@@ -294,8 +313,10 @@ class Adb:
 
     def text(self, value: str) -> bool:
         """Escreve texto no campo em foco (`input text`, sem espaços problemáticos)."""
-        safe = value.replace("%", "%25").replace(" ", "%s")
-        return self.shell("input", "text", safe, timeout=10).ok
+        ok = True
+        for chunk in parsers.input_text_chunks(value):
+            ok = self.shell("input", "text", chunk, timeout=10).ok and ok
+        return ok
 
     def tap(self, x: int, y: int) -> bool:
         return self.shell("input", "tap", str(int(x)), str(int(y)), timeout=8).ok
@@ -361,10 +382,18 @@ class Adb:
             raise AdbError("screencap_failed", str(e))
         data = p.stdout.replace(b"\r\n", b"\n") if os.name == "nt" and not p.stdout.startswith(b"\x89PNG\r\n") else p.stdout
         if not data.startswith(b"\x89PNG"):
-            # ecrã não obtido por exec-out: usa o caminho normal
-            png = self.screenshot("_tmp")
-            data = png.read_bytes()
-            png.unlink(missing_ok=True)
+            # exec-out não deu um PNG: screencap no telemóvel + pull para a pasta temporária
+            # (nunca para Transferências\\APKit: isso criava uma pasta «_tmp» no disco do utilizador)
+            remote = self._screencap_on_device()
+            tmp = paths.tmp_dir() / ("cap_%d.png" % int(time.time() * 1000))
+            try:
+                r = self.run("pull", remote, str(tmp), timeout=60)
+                if not r.ok or not tmp.exists():
+                    raise AdbError("screencap_failed", r.text)
+                data = tmp.read_bytes()
+            finally:
+                tmp.unlink(missing_ok=True)
+                self.shell("rm", remote, timeout=8)
         return data
 
     def statusbar(self, what: str) -> bool:
@@ -378,11 +407,15 @@ class Adb:
     def backup_data(self, package: str, label: str) -> Path:
         """Cópia dos dados da app (só apps debuggable: usa run-as + tar)."""
         tmp = paths.tmp_dir() / ("bk_%d.tar" % int(time.time() * 1000))
-        with open(tmp, "wb") as f:
-            p = subprocess.run(self._base() + ["exec-out", "run-as", package, "tar", "cf", "-", "."],
-                               stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.PIPE, timeout=600,
-                               creationflags=tools.popen_flags())
-        err = p.stderr.decode("utf-8", "replace")
+        try:
+            with open(tmp, "wb") as f:
+                p = subprocess.run(self._base() + ["exec-out", "run-as", q(package), "tar", "cf", "-", "."],
+                                   stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.PIPE, timeout=600,
+                                   creationflags=tools.popen_flags())
+        except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as e:
+            tmp.unlink(missing_ok=True)  # não deixar um .tar parcial na pasta temporária
+            raise AdbError("backup_failed", str(e))
+        err = tools.clean_text(p.stderr)
         if p.returncode != 0 or tmp.stat().st_size < 10 or "not debuggable" in err or "unknown package" in err.lower():
             tmp.unlink(missing_ok=True)
             raise AdbError("backup_failed", err.strip() or "run-as falhou (a app não é debuggable?)")
@@ -394,7 +427,7 @@ class Adb:
         if not r.ok:
             return False, r.text
         self.force_stop(package)
-        r2 = self.sh("run-as %s sh -c 'tar xf %s' 2>&1; echo rc=$?" % (package, remote), timeout=120)
+        r2 = self.sh("run-as %s sh -c 'tar xf %s' 2>&1; echo rc=$?" % (q(package), remote), timeout=120)
         self.shell("rm", "-f", remote, timeout=8)
         return "rc=0" in r2.out, r2.text
 
@@ -411,7 +444,7 @@ class Adb:
 
     # -- ficheiros do telemóvel -------------------------------------------------
     def list_dir(self, path: str) -> list[parsers.RemoteFile]:
-        r = self.sh("ls -la '%s/' 2>&1" % path.rstrip("/").replace("'", "'\\''"), timeout=15)
+        r = self.sh("ls -la %s 2>&1" % q(path.rstrip("/") + "/"), timeout=15)
         items = parsers.parse_ls(r.out)
         if not items:
             err = parsers.ls_error(r.out)
@@ -421,12 +454,17 @@ class Adb:
                 raise AdbError("device", r.text)
         return items
 
+    def is_dir(self, path: str) -> bool:
+        """True se `path` é uma pasta (segue ligações simbólicas, ex.: /sdcard -> /storage/self/primary)."""
+        r = self.sh("[ -d %s ] && echo DIR" % q(path), timeout=8)
+        return r.ok and "DIR" in r.out
+
     def remove(self, path: str, recursive: bool = False) -> tuple[bool, str]:
-        r = self.sh("rm %s'%s' 2>&1" % ("-rf " if recursive else "-f ", path.replace("'", "'\\''")), timeout=30)
+        r = self.sh("rm %s%s 2>&1" % ("-rf " if recursive else "-f ", q(path)), timeout=30)
         return r.ok and "denied" not in r.out.lower() and "No such" not in r.out, r.text
 
     def mkdir(self, path: str) -> tuple[bool, str]:
-        r = self.sh("mkdir -p '%s' 2>&1" % path.replace("'", "'\\''"), timeout=15)
+        r = self.sh("mkdir -p %s 2>&1" % q(path), timeout=15)
         return r.ok and "denied" not in r.out.lower() and "Read-only" not in r.out, r.text
 
     def push_to(self, local: str, remote_dir: str) -> tuple[bool, str]:
@@ -435,7 +473,7 @@ class Adb:
 
     def pull_remote(self, remote: str, folder: str = "Ficheiros") -> Path:
         """Copia um ficheiro/pasta do telemóvel para Downloads\\APKit\\<folder>\\ (mantém o nome)."""
-        name = remote.rstrip("/").rsplit("/", 1)[-1] or "raiz"
+        name = paths.safe_dirname(remote.rstrip("/").rsplit("/", 1)[-1] or "raiz")  # `:`/`?` são válidos no Android, não no Windows
         dest = paths.app_dir(folder) / name
         return self.pull_to(remote.rstrip("/"), dest, timeout=900)
 
@@ -460,8 +498,8 @@ class Adb:
             outs.append(self.pull_to(rp, dest))
         return outs
 
-    def screenshot(self, label: str = "") -> Path:
-        """Captura de ecrã: screencap + pull (com alternativa em /data/local/tmp)."""
+    def _screencap_on_device(self) -> str:
+        """`screencap -p` para um ficheiro no telemóvel (com alternativa em /data/local/tmp); devolve o caminho."""
         last = ""
         uid = "%d_%d" % (int(time.time() * 1000) % 10**9, next(_cap_counter))  # único: capturas em paralelo não se pisam
         for remote in ("/sdcard/apkit_cap_%s.png" % uid, "/data/local/tmp/apkit_cap_%s.png" % uid):
@@ -469,15 +507,19 @@ class Adb:
             if not r.ok:
                 last = r.text
                 continue
-            size = self.remote_size(remote)
-            if not size:
+            if not self.remote_size(remote):
                 last = "screencap criou um ficheiro vazio"
                 continue
-            try:
-                return self.pull_to(remote, paths.out_file(label, "captura", "png"), timeout=60)
-            finally:
-                self.shell("rm", remote, timeout=8)
+            return remote
         raise AdbError("screencap_failed", last)
+
+    def screenshot(self, label: str = "") -> Path:
+        """Captura de ecrã: screencap + pull."""
+        remote = self._screencap_on_device()
+        try:
+            return self.pull_to(remote, paths.out_file(label, "captura", "png"), timeout=60)
+        finally:
+            self.shell("rm", remote, timeout=8)
 
 
 # ===========================================================================
@@ -602,6 +644,10 @@ class Recorder:
                     self.started = time.time()
                     return
                 self._kill_remote()
+                try:  # a tentativa falhou mas o adb cliente continuava vivo (e start() falhado nunca chega a abort())
+                    seg["proc"].terminate()
+                except OSError:
+                    pass
                 out = out or "o ficheiro nunca foi criado no telemóvel"
             last_out = out
             last_code = parsers.diagnose_screenrecord(out, seg["proc"].poll())
@@ -610,7 +656,7 @@ class Recorder:
         raise RecorderError(last_code, last_out)
 
     def _remote_exists(self, remote: str) -> bool:
-        r = self.adb.sh("ls '%s' 2>&1" % remote, timeout=8)
+        r = self.adb.sh("ls %s 2>&1" % q(remote), timeout=8)
         return r.ok and "No such file" not in r.out and remote.split("/")[-1] in r.out
 
     # -- estado ------------------------------------------------------------------
@@ -630,21 +676,30 @@ class Recorder:
         """Chamar a cada ~0.5 s: passa ao segmento seguinte quando o limite de 3 min é atingido."""
         if self.stopping or self.error or not self.segments:
             return
-        seg = self.segments[-1]
-        rc = seg["proc"].poll()
-        if rc is None:
+        # finish() corre noutra thread e segura o lock: sem isto um segmento novo podia nascer a meio da paragem
+        # e ficar a gravar no telemóvel sem ninguém o parar
+        if not self._lock.acquire(blocking=False):
             return
-        out = "\n".join(seg["out"])
-        if rc == 0 and time.time() - seg["t0"] > self.LIMIT - 5:
-            try:
-                self.segments.append(self._spawn(self.attempt, len(self.segments) + 1))
-            except Exception as e:  # pragma: no cover
-                self.error = RecorderError("unknown", str(e))
-            return
-        code = parsers.diagnose_screenrecord(out, rc)
-        if parsers.classify_adb_error(out) in ("no_device", "offline", "unauthorized"):
-            code = "device"
-        self.error = RecorderError(code, out or "o screenrecord terminou inesperadamente (código %s)" % rc)
+        try:
+            if self.stopping:
+                return
+            seg = self.segments[-1]
+            rc = seg["proc"].poll()
+            if rc is None:
+                return
+            out = "\n".join(seg["out"])
+            if rc == 0 and time.time() - seg["t0"] > self.LIMIT - 5:
+                try:
+                    self.segments.append(self._spawn(self.attempt, len(self.segments) + 1))
+                except Exception as e:  # pragma: no cover
+                    self.error = RecorderError("unknown", str(e))
+                return
+            code = parsers.diagnose_screenrecord(out, rc)
+            if parsers.classify_adb_error(out) in ("no_device", "offline", "unauthorized"):
+                code = "device"
+            self.error = RecorderError(code, out or "o screenrecord terminou inesperadamente (código %s)" % rc)
+        finally:
+            self._lock.release()
 
     # -- paragem -------------------------------------------------------------------
     def _kill_remote(self) -> None:
@@ -702,7 +757,8 @@ class Recorder:
                 finally:
                     self.adb.shell("rm", seg["remote"], timeout=8)
                 try:
-                    head = p.open("rb").read(16)
+                    with p.open("rb") as fh:
+                        head = fh.read(16)
                 except OSError:
                     head = b""
                 if p.stat().st_size == 0 or not parsers.is_mp4(head):
@@ -787,6 +843,7 @@ class ScrcpyRecorder:
                 self.proc.kill()
         time.sleep(0.3)
         if not self.tmp.exists() or self.tmp.stat().st_size == 0:
+            self.tmp.unlink(missing_ok=True)
             raise RecorderError("empty", "\n".join(self.out[-10:]))
         return [paths.store(self.tmp, paths.out_file(self.label, "video", "mkv"))]
 
@@ -831,6 +888,11 @@ class LogStream:
             pass
         finally:
             self.alive = False
+            try:  # libertar o pipe e recolher o processo (no Windows deixava um handle aberto por cada reinício)
+                self.proc.stdout.close()
+                self.proc.wait(timeout=2)
+            except Exception:
+                pass
             try:
                 self.out.put((self, None), timeout=2)  # sinal: terminou (telemóvel desligado?)
             except queue.Full:

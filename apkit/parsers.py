@@ -363,6 +363,29 @@ def parse_wm_density(output: str) -> int | None:
     return best
 
 
+def input_text_chunks(value: str) -> list[str]:
+    """Texto para `adb shell input text`, em pedaços.
+
+    O `input text` do Android troca `%s` por espaço e não tem escape para `%`: um `%` literal seguido de
+    `s` tem de ir noutro comando (senão virava um espaço). Os espaços passam a `%s`."""
+    chunks: list[str] = []
+    cur = ""
+    literal_pct = False  # o último carácter de `cur` é um `%` escrito pelo utilizador
+    for ch in value:
+        if ch == " ":
+            cur += "%s"
+            literal_pct = False
+        elif ch == "s" and literal_pct:
+            chunks.append(cur)
+            cur, literal_pct = "s", False
+        else:
+            cur += ch
+            literal_pct = ch == "%"
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
 def parse_pm_path(output: str) -> list[str]:
     return [x.strip()[len("package:"):] for x in output.splitlines() if x.strip().startswith("package:")]
 
@@ -467,8 +490,10 @@ def parse_package_details(output: str, package: str) -> PkgDetails | None:
         if s.endswith(":") and not s.startswith("android.") and not s.startswith("com."):
             section = ""
             continue
-        if section == "req" and re.match(r"^[\w.]+$", s):
-            d.requested.append(s)
+        if section == "req":
+            m = re.match(r"^([\w.]+)(?::\s.*)?$", s)  # o Android 13+ pode acrescentar «: restricted=true» ao nome
+            if m:
+                d.requested.append(m.group(1))
         elif section in ("inst", "run"):
             m = re.match(r"^([\w.]+): granted=(true|false)", s)
             if m:

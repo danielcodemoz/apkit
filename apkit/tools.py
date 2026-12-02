@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -169,6 +170,14 @@ class Result:
         return (self.out + ("\n" + self.err if self.err.strip() else "")).strip()
 
 
+_CRLF = re.compile(r"\r+\n")
+
+
+def clean_text(b: bytes | None) -> str:
+    """Bytes do adb -> texto: UTF-8 tolerante e fins de linha normalizados (`\\r\\r\\n` do adb antigo também)."""
+    return _CRLF.sub("\n", (b or b"").decode("utf-8", "replace"))
+
+
 def run(args: list[str], timeout: float = 15.0, env: dict | None = None) -> Result:
     """Corre um comando sem consola e sem bloquear para sempre."""
     try:
@@ -184,13 +193,13 @@ def run(args: list[str], timeout: float = 15.0, env: dict | None = None) -> Resu
     except FileNotFoundError:
         return Result(127, "", "not found", missing=True)
     except subprocess.TimeoutExpired as e:
-        return Result(124, (e.stdout or b"").decode("utf-8", "replace"), "timeout", timed_out=True)
+        return Result(124, clean_text(e.stdout), "timeout", timed_out=True)
     except OSError as e:
         return Result(126, "", str(e), missing=True)
     return Result(
         p.returncode,
-        p.stdout.decode("utf-8", "replace").replace("\r\n", "\n"),
-        p.stderr.decode("utf-8", "replace").replace("\r\n", "\n"),
+        clean_text(p.stdout),
+        clean_text(p.stderr),
     )
 
 

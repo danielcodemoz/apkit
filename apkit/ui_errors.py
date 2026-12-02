@@ -30,7 +30,8 @@ class ErrorsMixin:
         self.log_store: collections.deque = collections.deque(maxlen=self.cfg.log_max_lines)
         self.counts = {"crash": 0, "error": 0, "warn": 0}
         self._recent_fatal: dict[int, str] = {}
-        self.pending: collections.deque = collections.deque(maxlen=5000)  # em pausa não cresce sem limite
+        # em pausa o registo continua a chegar: sem limite crescia sem fim (horas em pausa = centenas de MB)
+        self.pending: collections.deque = collections.deque(maxlen=self.cfg.log_max_lines)
         self.paused = False
         self._log_gone = False
         self._log_started = 0.0
@@ -424,22 +425,35 @@ class ErrorsMixin:
             return
         pkg = e.package
         inst, apk = self.pkg_info.get(pkg), self.apk_info.get(pkg)
-        det = ""
-        if self.device_ready:
-            d = self.adb.package_details(pkg)
+        # tudo o que vem da interface é lido aqui; o `dumpsys package` (até 25 s) corre fora da thread da interface
+        ready, dev_info, serial = self.device_ready, dict(self.dev_info), self.device.serial if self.device else ""
+        running, counts = self.is_running(pkg), dict(self.counts)
+        tail = "\n".join(t for _, t in self.visible_rows()[-60:])
+        self.toast(T("msg.loading"), "info", 30)
+
+        def work():
+            det = ""
+            d = self.adb.package_details(pkg) if ready else None
             if d:
                 det = "Permissões concedidas: %s\nTarget SDK: %s · Min SDK: %s\nInstalada: %s · Actualizada: %s" % (
                     ", ".join(k.split(".")[-1] for k, v in d.runtime.items() if v) or "-", d.target_sdk, d.min_sdk,
                     d.first_install, d.last_update)
-        text = exports.app_status_text(
-            app_name=e.name, package=pkg, device=self.dev_info.get("name", ""), android=self.dev_info.get("android", ""),
-            serial=self.device.serial if self.device else "",
-            installed="%s (%s)" % (inst.version_name, inst.version_code) if inst else "",
-            apk_version="%s (%s)" % (apk.version_name, apk.version_code) if apk else "", running=self.is_running(pkg),
-            counts=self.counts, details=det)
-        text += "\n--- últimas linhas do registo ---\n" + "\n".join(t for _, t in self.visible_rows()[-60:]) + "\n"
-        p = exports.write_report(text, e.name, "estado")
-        self.saved_dialog("dlg.report_saved", p)
+            text = exports.app_status_text(
+                app_name=e.name, package=pkg, device=dev_info.get("name", ""), android=dev_info.get("android", ""),
+                serial=serial, installed="%s (%s)" % (inst.version_name, inst.version_code) if inst else "",
+                apk_version="%s (%s)" % (apk.version_name, apk.version_code) if apk else "", running=running,
+                counts=counts, details=det)
+            text += "\n--- últimas linhas do registo ---\n" + tail + "\n"
+            return exports.write_report(text, e.name, "estado")
+
+        def done(p):
+            self.toast("")
+            if isinstance(p, Exception):
+                self.dialog(T("dlg.error"), str(p))
+            else:
+                self.saved_dialog("dlg.report_saved", p)
+
+        self.bg(work, done)
 
     def export_bundle(self, e):
         if not self.need_device():
