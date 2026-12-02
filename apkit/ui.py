@@ -505,7 +505,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         if ready and e and now >= self._pids_due:
             self._pids_due = now + self.PIDS_SEC
             pids = (e.package, self.adb.pids(e.package))
-        if ready and self.mirror_embedded_active() and now >= self._orient_due:
+        if ready and self.mirror_embedded_active() and self.msession.aspect[0] == 0 and now >= self._orient_due:  # só sem a proporção do Win32
             self._orient_due = now + self.ORIENT_SEC
             orient = self.adb.orientation()
         self.post(lambda: self._on_poll(dev, devices, err, info, versions, live, mem, orient, pids))
@@ -677,5 +677,8 @@ def setup_logging():
 def main():
     setup_logging()
     log.info("APKit %s a arrancar", __version__)
+    from . import embed
+
+    embed.enable_mixed_dpi_hosting()  # antes de criar a janela: deixa-a hospedar o scrcpy (outro processo) com SetParent
     app = App()
     app.mainloop()

@@ -40,11 +40,11 @@ def test_install_apk_flow(app, tmp_path):
     assert app.cfg.find("com.example.core").apk == apk
 
 
-def test_mirror_default_path_opens_scrcpy_in_its_own_window(app, tmp_path):
+def test_mirror_without_win32_opens_scrcpy_in_a_window(app, tmp_path):  # fora do Windows o «incorporado» recua para a janela
     from apkit import paths
 
     assert wait_until(app, lambda: app.device_ready, 40)
-    assert app.cfg.mirror_mode == "window" and not app.cfg.experimental and not app.embedded_mode()
+    assert app.cfg.mirror_mode == "embedded" and not app.cfg.experimental and not app.embedded_mode()  # Linux: sem Win32
     app.start_mirror()
     assert app.msession is not None and app.msession.mode == "window"
     assert wait_until(app, lambda: app.m_state == "window", 10), app.m_state

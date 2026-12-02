@@ -12,16 +12,22 @@ sys.path.insert(0, os.path.dirname(__file__))
 from ui_helpers import FAKE, close_app, make_app, needs_x, pump, wait_until  # noqa: E402
 
 
-def test_v020_config_migrates_to_safe_mirror_defaults():
+def test_old_configs_migrate_to_embedded_mirror():
     from apkit import config as cfgmod
 
+    # v0.2.0 (schema 2): modo seguro de janela própria foi só da v0.2.1; a v0.2.2 volta ao ecrã incorporado
     c = cfgmod.Config.from_json({"schema": 2, "mirror_mode": "embedded", "mirror_auto_open": True, "right_click": "back",
                                  "experimental": True})
-    assert (c.mirror_mode, c.mirror_auto_open, c.experimental, c.schema) == ("window", False, False, 3)
-    c3 = cfgmod.Config.from_json({"schema": 3, "mirror_mode": "embedded", "experimental": True})
-    assert c3.mirror_mode == "embedded" and c3.experimental  # já na v0.2.1: respeita a escolha
-    assert cfgmod.Config().mirror_mode == "window" and not cfgmod.Config().experimental
-    assert cfgmod.Config.from_json({"mirror_mode": "bogus"}).mirror_mode == "window"
+    assert (c.mirror_mode, c.mirror_auto_open, c.experimental, c.schema) == ("embedded", True, False, 4)
+    assert c.right_click == "menu"
+    # v0.2.1 (schema 3) com janela separada: passa a incorporado
+    c3 = cfgmod.Config.from_json({"schema": 3, "mirror_mode": "window", "mirror_auto_open": False})
+    assert c3.mirror_mode == "embedded" and c3.mirror_auto_open and c3.schema == 4
+    # v0.2.2: a escolha do utilizador é respeitada
+    c4 = cfgmod.Config.from_json({"schema": 4, "mirror_mode": "window", "mirror_auto_open": False})
+    assert c4.mirror_mode == "window" and not c4.mirror_auto_open
+    assert cfgmod.Config().mirror_mode == "embedded" and cfgmod.Config().mirror_auto_open
+    assert cfgmod.Config.from_json({"mirror_mode": "bogus"}).mirror_mode == "embedded"
     assert cfgmod.Config.from_json({"tools_prefer": "bogus"}).tools_prefer == "system"
 
 

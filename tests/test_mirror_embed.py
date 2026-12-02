@@ -27,16 +27,16 @@ def test_build_cmd_window_mode_is_the_v01_path():
     assert cmd[cmd.index("-m") + 1] == "1024" and cmd[cmd.index("-b") + 1] == "4M"
     for flag in ("-w", "-t", "--no-audio"):
         assert flag in cmd
-    for bad in ("--window-borderless", "--window-x", "--window-width", "--mouse-bind=-hsn", "-S"):
+    for bad in ("--window-borderless", "--window-x", "--window-width", "--mouse-bind=-hsn", "--shortcut-mod=lsuper", "-S"):
         assert bad not in cmd
     assert cmd[cmd.index("--window-title") + 1] == "APKit-mirror-1"
 
 
-def test_build_cmd_embedded_adds_window_geometry():
+def test_build_cmd_embedded_is_borderless_with_safe_shortcuts():
     cmd = mirror.build_scrcpy_cmd("scrcpy", "x", "t", {"right_click": "menu"}, 600, 900, embedded=True, version="5.0.1")
-    for flag in ("--window-borderless", "--mouse-bind=-hsn"):
+    for flag in ("--window-borderless", "--mouse-bind=-hsn", "--shortcut-mod=lsuper"):
         assert flag in cmd
-    assert cmd[cmd.index("--window-width") + 1] == "600" and cmd[cmd.index("--window-height") + 1] == "900"
+    assert "--window-width" not in cmd  # o tamanho é imposto pelo APKit depois de incorporar
     assert "--mouse-bind=-hsn" not in mirror.build_scrcpy_cmd("s", "", "t", {"right_click": "back"}, embedded=True, version="5.0.1")
 
 

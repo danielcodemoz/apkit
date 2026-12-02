@@ -1,0 +1,193 @@
+"""Incorporação Win32: geometria (todas as plataformas) e um teste real com uma janela SDL3 (Windows, a mesma SDL3.dll do scrcpy)."""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from apkit import embed, mirror
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+# ---------------------------------------------------------------- funções puras (Linux e Windows)
+@pytest.mark.parametrize("aw,ah,w,h", [(300, 600, 1080, 2400), (300, 300, 1080, 2400), (600, 300, 2400, 1080),
+                                       (1, 1, 9, 19), (500, 900, 0, 0)])
+def test_fit_box_keeps_aspect_and_stays_inside_and_centered(aw, ah, w, h):
+    x, y, bw, bh = embed.fit_box(aw, ah, w, h, pad=0)
+    assert 0 <= x and 0 <= y and x + bw <= aw and y + bh <= ah and bw >= 1 and bh >= 1
+    if w and h and aw > 20 and ah > 20:
+        assert abs(bw / bh - w / h) < 0.03
+    assert abs((aw - bw) - 2 * x) <= 1 and abs((ah - bh) - 2 * y) <= 1  # centrada
+
+
+def test_fit_box_padding():
+    x, y, w, h = embed.fit_box(300, 500, 1, 2, pad=10)
+    assert x >= 10 and y >= 10 and x + w <= 290 and y + h <= 490
+
+
+def _w(hwnd, pid, title, cls="SDL_app", vis=True):
+    return embed.WinInfo(hwnd, pid, title, cls, vis)
+
+
+def test_pick_window_prefers_exact_title_then_pid():
+    wins = [_w(1, 10, "Outra"), _w(2, 11, "APKit-mirror-1"), _w(3, 12, "APKit-mirror-1"), _w(4, 12, "x")]
+    assert embed.pick_window(wins, "APKit-mirror-1", 12).hwnd == 3
+    assert embed.pick_window(wins, "APKit-mirror-1").hwnd == 2
+    assert embed.pick_window(wins, "nada", 0) is None
+    assert embed.pick_window(wins, "", 12).hwnd == 3  # sem título: a primeira janela SDL visível do processo
+    assert embed.pick_window([_w(5, 7, "t", "Chrome_Widget")], "", 7) is None
+
+
+def test_child_style_strips_frame_and_adds_child():
+    st = embed.WS_POPUP | embed.WS_CAPTION | embed.WS_THICKFRAME | embed.WS_VISIBLE
+    c = embed.child_style(st)
+    assert c & embed.WS_CHILD and c & embed.WS_VISIBLE and not c & (embed.WS_POPUP | embed.WS_CAPTION | embed.WS_THICKFRAME)
+
+
+# ---------------------------------------------------------------- Windows: janela SDL3 real incorporada num frame do Tk
+def _sdl_dll() -> Path | None:
+    cands = [os.environ.get("APKIT_SDL3_DLL", ""), str(ROOT / "third_party" / "scrcpy-bin" / "SDL3.dll")]
+    for c in cands:
+        if c and Path(c).exists():
+            return Path(c)
+    return None
+
+
+needs_win = pytest.mark.skipif(not embed.IS_WIN or _sdl_dll() is None, reason="precisa do Windows e da SDL3.dll do scrcpy")
+
+
+class Dummy:
+    def __init__(self, title, w=360, h=800):
+        self.title = title
+        self.p = subprocess.Popen([sys.executable, str(ROOT / "tests" / "fake" / "sdl_window.py"), str(_sdl_dll()), title, str(w), str(h)],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                  creationflags=0x08000000)
+        self.lines: list[str] = []
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for ln in self.p.stdout:
+            self.lines.append(ln.strip())
+
+    def wait_for(self, prefix, timeout=15, start=0):
+        t = time.time() + timeout
+        while time.time() < t:
+            for ln in self.lines[start:]:
+                if ln.startswith(prefix):
+                    return ln
+            time.sleep(0.05)
+        raise AssertionError("não chegou %r; recebido: %s" % (prefix, self.lines))
+
+    def send(self, cmd):
+        self.p.stdin.write(cmd + "\n")
+        self.p.stdin.flush()
+
+    def close(self):
+        try:
+            self.p.kill()
+        except Exception:
+            pass
+
+
+def _pump(root, secs):
+    t = time.time() + secs
+    while time.time() < t:
+        root.update()
+        time.sleep(0.01)
+
+
+def _until(root, cond, timeout=15):
+    t = time.time() + timeout
+    while time.time() < t:
+        root.update()
+        v = cond()
+        if v:
+            return v
+        time.sleep(0.02)
+    return None
+
+
+@needs_win
+def test_sdl3_window_is_embedded_resized_follows_rotation_and_gets_mouse():
+    import ctypes
+    import tkinter as tk
+
+    root = tk.Tk()
+    root.geometry("700x900+50+50")
+    host = tk.Frame(root, bg="black", width=300, height=620)
+    host.place(x=40, y=40, width=300, height=620)
+    root.update()
+    title = "APKit-test-%d" % os.getpid()
+    d = Dummy(title)
+    try:
+        d.wait_for("READY")
+        sess = mirror.MirrorSession("x", None, host, {}, mode="embedded", title=title)
+        sess.proc, sess.cmd, sess.state, sess.t0 = d.p, ["--window-borderless"], "starting", time.time()
+        assert sess.win.ok
+        assert _until(root, lambda: sess.poll() == "embedded", 15), (sess.state, d.lines, sess.win.top_windows())
+        w32 = sess.win
+        # pai, estilo e tamanho
+        assert w32.parent_of(sess.hwnd) == host.winfo_id()
+        st, ex = w32.styles(sess.hwnd)
+        assert st & embed.WS_CHILD and not st & (embed.WS_CAPTION | embed.WS_THICKFRAME | embed.WS_POPUP), hex(st)
+        assert w32.client_size(sess.hwnd) == (300, 620)
+        assert sess.aspect[0] > 0 and sess.aspect_changed
+        # redimensionar o anfitrião -> a janela segue
+        host.place(x=40, y=40, width=240, height=500)
+        root.update()
+        sess.fit(240, 500)
+        _until(root, lambda: w32.client_size(sess.hwnd) == (240, 500), 5)
+        assert w32.client_size(sess.hwnd) == (240, 500)
+        d.wait_for("SIZE 240 500", 10)  # a SDL3 também soube do novo tamanho
+        # rato: um clique real no centro do anfitrião chega à janela SDL (processo diferente)
+        n0 = len(d.lines)
+        _pump(root, 0.3)
+        x = host.winfo_rootx() + 120
+        y = host.winfo_rooty() + 250
+        u = ctypes.windll.user32
+        u.SetCursorPos(x, y)
+        _pump(root, 0.2)
+        u.mouse_event(0x0002, 0, 0, 0, 0)  # left down
+        u.mouse_event(0x0004, 0, 0, 0, 0)  # left up
+        down = d.wait_for("DOWN", 8, n0)
+        px, py = (int(v) for v in down.split()[1:3])
+        assert abs(px - 120) <= 3 and abs(py - 250) <= 3, down
+        # o scrcpy rodou o ecrã sozinho: nova proporção e janela reposta
+        sess.aspect_changed = False
+        d.send("ROTATE")
+        assert _until(root, lambda: (sess.poll(), sess.aspect_changed)[1], 8)
+        assert sess.aspect[0] > sess.aspect[1] or sess.aspect[1] != 500  # (largura, altura) da janela rodada
+        # fechar: o processo morre
+        sess.stop()
+        assert _until(root, lambda: d.p.poll() is not None, 8) is not None
+    finally:
+        d.close()
+        root.destroy()
+
+
+@needs_win
+def test_window_not_found_times_out_to_fallback(monkeypatch):
+    import tkinter as tk
+
+    root = tk.Tk()
+    host = tk.Frame(root, width=200, height=300)
+    host.pack()
+    root.update()
+    sess = mirror.MirrorSession("x", None, host, {}, mode="embedded", title="APKit-nao-existe-%d" % os.getpid())
+    called = []
+    monkeypatch.setattr(sess, "_launch", lambda embedded: called.append(embedded))
+    d = Dummy("outro-titulo")
+    try:
+        sess.proc, sess.cmd, sess.state = d.p, ["--window-borderless"], "starting"
+        sess.t0 = time.time() - sess.EMBED_TIMEOUT - 1
+        sess.poll()
+        assert called == [False] and sess.fell_back and "não apareceu" in sess.fallback_reason
+    finally:
+        d.close()
+        root.destroy()

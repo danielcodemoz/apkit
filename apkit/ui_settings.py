@@ -308,10 +308,6 @@ class SettingsMixin:
         mode = "embedded" if value == T("set.mode_embedded") else "window"
         if mode == self.cfg.mirror_mode:
             return
-        if mode == "embedded" and self.dialog(T("set.mode"), T("set.mode_warn"),
-                                              [("yes", T("btn.ok"), "primary"), ("no", T("btn.cancel"), "ghost")]) != "yes":
-            self.rebuild_ui("settings")
-            return
         self.stop_mirror()
         self.cfg.mirror_mode = mode
         self.save_cfg()

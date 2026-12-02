@@ -462,22 +462,22 @@ N.update({
     "mir.missing_h": ("scrcpy não encontrado", "scrcpy not found"),
     "mir.failed_h": ("O ecrã não abriu", "The screen did not open"),
     "mir.starting_d": ("Se for a primeira vez, o telemóvel pode pedir autorização.", "On first use the phone may ask for permission."),
-    "mir.open_window": ("Ecrã aberto numa janela", "Screen open in its own window"),
+    "mir.open_window": ("Ecrã aberto numa janela separada", "Screen open in a separate window"),
     "mir.window_hint": ("Clica, arrasta e escreve na janela do scrcpy. Alt+F = ecrã inteiro.", "Click, drag and type in the scrcpy window. Alt+F = fullscreen."),
-    "mir.embedded": ("Ecrã incorporado (experimental)", "Embedded screen (experimental)"),
+    "mir.embedded": ("Ecrã ligado", "Screen connected"),
     "mir.closed": ("Ecrã fechado", "Screen closed"),
-    "mir.closed_d": ("Carrega em «Abrir ecrã» para ver e controlar o telemóvel.", "Press “Open screen” to view and control the phone."),
+    "mir.closed_d": ("Carrega em «Abrir ecrã» para ver e controlar o telemóvel aqui dentro.", "Press “Open screen” to see and control the phone right here."),
     "mir.close_btn": ("Fechar ecrã", "Close screen"),
-    "mir.fell_back": ("A incorporação não funcionou: abri o ecrã numa janela normal.", "Embedding did not work: opened the screen in a normal window."),
+    "mir.fell_back": ("Não consegui meter o ecrã dentro do APKit: abri-o numa janela separada.", "Could not embed the screen in APKit: opened it in a separate window."),
     "diag.button": ("Diagnóstico (ZIP)", "Diagnostics (ZIP)"),
     "diag.working": ("A preparar o diagnóstico…", "Preparing diagnostics…"),
     "diag.fail": ("Não foi possível criar o diagnóstico: {err}", "Could not create the diagnostics: {err}"),
     "diag.saved": ("Diagnóstico guardado", "Diagnostics saved"),
     "set.mode": ("Ecrã do telemóvel", "Phone screen mode"),
-    "set.mode_window": ("Janela separada (recomendado)", "Separate window (recommended)"),
-    "set.mode_embedded": ("Incorporado (experimental)", "Embedded (experimental)"),
-    "set.mode_hint": ("A janela separada é o scrcpy normal, como na v0.1. O modo incorporado só funciona no Windows e, se falhar, o APKit volta à janela separada.",
-                      "A separate window is plain scrcpy, as in v0.1. Embedded mode only works on Windows and falls back to the separate window if it fails."),
+    "set.mode_window": ("Janela separada", "Separate window"),
+    "set.mode_embedded": ("Incorporado no APKit (recomendado)", "Embedded in APKit (recommended)"),
+    "set.mode_hint": ("Incorporado: o ecrã do telemóvel fica dentro da janela do APKit (Windows). Se não resultar, o APKit abre uma janela separada e avisa. Janela separada: o scrcpy normal.",
+                      "Embedded: the phone screen lives inside the APKit window (Windows). If that fails APKit opens a separate window and tells you. Separate window: plain scrcpy."),
     "set.mode_warn": ("O modo incorporado é experimental. Se não funcionar, o APKit abre o ecrã numa janela normal. Continuar?",
                       "Embedded mode is experimental. If it fails, APKit opens the screen in a normal window. Continue?"),
     "set.experimental": ("Funções experimentais", "Experimental features"),
@@ -491,8 +491,10 @@ N.update({
 })
 
 N.update({
-    "mir.idle_hint": ("O ecrã abre numa janela própria (scrcpy), como na v0.1. Se não abrir, o motivo aparece aqui e podes exportar o Diagnóstico.",
-                      "The screen opens in its own window (scrcpy), as in v0.1. If it does not open, the reason shows here and you can export Diagnostics."),
+    "mir.idle_hint": ("O ecrã do telemóvel abre aqui dentro. Se não abrir, o motivo aparece aqui e podes exportar o Diagnóstico.",
+                      "The phone screen opens right here. If it does not open, the reason shows here and you can export Diagnostics."),
+    "mir.embedded_hint": ("Clica, arrasta e escreve no ecrã. Botão direito = menu. Atalhos do scrcpy: tecla Windows + letra.",
+                          "Click, drag and type on the screen. Right-click = menu. scrcpy shortcuts: Windows key + letter."),
 })
 
 N.update({

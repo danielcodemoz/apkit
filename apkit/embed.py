@@ -6,10 +6,12 @@ poder ser importado e testado em Linux.
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 import subprocess
 
 IS_WIN = os.name == "nt"
+log = logging.getLogger("apkit")
 
 GWL_STYLE = -16
 GWL_EXSTYLE = -20
@@ -48,11 +50,50 @@ def child_exstyle(ex: int) -> int:
     return (ex & 0xFFFFFFFF) & ~bad
 
 
+def fit_box(avail_w: int, avail_h: int, aspect_w: int, aspect_h: int, pad: int = 0) -> tuple[int, int, int, int]:
+    """Maior caixa com a proporção aspect_w:aspect_h que cabe em avail_w x avail_h (menos `pad` de cada lado),
+    centrada: devolve (x, y, w, h). Função pura, testada."""
+    aw, ah = max(avail_w - 2 * pad, 1), max(avail_h - 2 * pad, 1)
+    if aspect_w <= 0 or aspect_h <= 0:
+        aspect_w, aspect_h = 9, 19
+    if aw * aspect_h <= ah * aspect_w:
+        w, h = aw, max(1, aw * aspect_h // aspect_w)
+    else:
+        w, h = max(1, ah * aspect_w // aspect_h), ah
+    return pad + (aw - w) // 2, pad + (ah - h) // 2, w, h
+
+
+class WinInfo:
+    """Uma janela de topo encontrada com EnumWindows."""
+
+    __slots__ = ("hwnd", "pid", "title", "cls", "visible")
+
+    def __init__(self, hwnd: int, pid: int, title: str, cls: str, visible: bool) -> None:
+        self.hwnd, self.pid, self.title, self.cls, self.visible = hwnd, pid, title, cls, visible
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return "WinInfo(hwnd=%#x pid=%d class=%r title=%r visible=%s)" % (self.hwnd, self.pid, self.cls, self.title, self.visible)
+
+
+def pick_window(wins: list, title: str = "", pid: int = 0) -> "WinInfo | None":
+    """Escolhe, entre as janelas de topo, a do scrcpy: título exacto (o APKit dá-lhe um título único) e, em
+    desempate, o mesmo processo; sem título, a primeira visível do processo. Função pura, testada."""
+    cand = [w for w in wins if title and w.title == title]
+    if cand:
+        mine = [w for w in cand if pid and w.pid == pid]
+        return (mine or cand)[0]
+    if pid:
+        mine = [w for w in wins if w.pid == pid and w.visible and w.cls.startswith("SDL")]
+        return mine[0] if mine else None
+    return None
+
+
 class Win32:
     """Pequeno invólucro de user32 com assinaturas correctas (HWND de 64 bits)."""
 
     def __init__(self) -> None:
         self.ok = False
+        self.last_error = ""
         if not IS_WIN:
             return
         from ctypes import wintypes
@@ -63,8 +104,12 @@ class Win32:
         u.FindWindowW.restype = H
         u.SetParent.argtypes = [H, H]
         u.SetParent.restype = H
+        u.GetParent.argtypes = [H]
+        u.GetParent.restype = H
         u.IsWindow.argtypes = [H]
         u.IsWindow.restype = wintypes.BOOL
+        u.IsWindowVisible.argtypes = [H]
+        u.IsWindowVisible.restype = wintypes.BOOL
         u.SetWindowPos.argtypes = [H, H, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
         u.SetWindowPos.restype = wintypes.BOOL
         u.ShowWindow.argtypes = [H, ctypes.c_int]
@@ -76,6 +121,15 @@ class Win32:
         u.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
         u.SetFocus.argtypes = [H]
         u.SetFocus.restype = H
+        u.GetFocus.restype = H
+        u.GetClientRect.argtypes = [H, ctypes.POINTER(wintypes.RECT)]
+        u.GetWindowRect.argtypes = [H, ctypes.POINTER(wintypes.RECT)]
+        u.GetWindowTextW.argtypes = [H, wintypes.LPWSTR, ctypes.c_int]
+        u.GetClassNameW.argtypes = [H, wintypes.LPWSTR, ctypes.c_int]
+        u.UpdateWindow.argtypes = [H]
+        u.GetAsyncKeyState.restype = ctypes.c_short
+        self._enum_t = ctypes.WINFUNCTYPE(wintypes.BOOL, H, wintypes.LPARAM)
+        u.EnumWindows.argtypes = [self._enum_t, wintypes.LPARAM]
         get = getattr(u, "GetWindowLongPtrW", None) or u.GetWindowLongW
         setl = getattr(u, "SetWindowLongPtrW", None) or u.SetWindowLongW
         get.argtypes = [H, ctypes.c_int]
@@ -85,28 +139,134 @@ class Win32:
         self._get, self._set, self.u = get, setl, u
         self.ok = True
 
+    # -- pesquisa ----------------------------------------------------------------
     def find_window(self, title: str) -> int:
         if not self.ok:
             return 0
         return self.u.FindWindowW(None, title) or 0
 
+    def top_windows(self) -> list:
+        """Todas as janelas de topo (hwnd, pid, título, classe, visível)."""
+        if not self.ok:
+            return []
+        from ctypes import wintypes
+
+        out: list = []
+        u = self.u
+
+        def cb(hwnd, _lp):
+            try:
+                pid = wintypes.DWORD()
+                u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                t = ctypes.create_unicode_buffer(256)
+                u.GetWindowTextW(hwnd, t, 256)
+                c = ctypes.create_unicode_buffer(128)
+                u.GetClassNameW(hwnd, c, 128)
+                out.append(WinInfo(int(hwnd or 0), int(pid.value), t.value, c.value, bool(u.IsWindowVisible(hwnd))))
+            except Exception:
+                pass
+            return True
+
+        u.EnumWindows(self._enum_t(cb), 0)
+        return out
+
+    def find_scrcpy(self, title: str, pid: int = 0) -> "WinInfo | None":
+        return pick_window(self.top_windows(), title, pid)
+
     def is_window(self, hwnd: int) -> bool:
         return bool(self.ok and hwnd and self.u.IsWindow(hwnd))
 
-    def embed(self, child: int, parent: int, w: int, h: int) -> bool:
-        """Torna `child` uma janela filha de `parent`, sem moldura, a ocupar w x h."""
+    def parent_of(self, hwnd: int) -> int:
+        return int(self.u.GetParent(hwnd) or 0) if self.ok and hwnd else 0
+
+    def client_size(self, hwnd: int) -> tuple[int, int]:
+        from ctypes import wintypes
+
+        r = wintypes.RECT()
+        if not self.ok or not hwnd or not self.u.GetClientRect(hwnd, ctypes.byref(r)):
+            return 0, 0
+        return r.right - r.left, r.bottom - r.top
+
+    def window_rect(self, hwnd: int) -> tuple[int, int, int, int]:
+        from ctypes import wintypes
+
+        r = wintypes.RECT()
+        if not self.ok or not hwnd or not self.u.GetWindowRect(hwnd, ctypes.byref(r)):
+            return 0, 0, 0, 0
+        return r.left, r.top, r.right, r.bottom
+
+    def pid_of(self, hwnd: int) -> int:
+        from ctypes import wintypes
+
+        pid = wintypes.DWORD()
+        self.u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return int(pid.value)
+
+    def styles(self, hwnd: int) -> tuple[int, int]:
+        return (self._get(hwnd, GWL_STYLE) & 0xFFFFFFFF, self._get(hwnd, GWL_EXSTYLE) & 0xFFFFFFFF)
+
+    def dpi_info(self, hwnd: int) -> str:
+        """DPI e contexto de sensibilidade DPI de uma janela (só para o registo)."""
+        try:
+            u = self.u
+            u.GetDpiForWindow.argtypes = [ctypes.c_void_p]
+            dpi = u.GetDpiForWindow(hwnd)
+            u.GetWindowDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+            u.GetWindowDpiAwarenessContext.restype = ctypes.c_void_p
+            u.GetAwarenessFromDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+            aw = u.GetAwarenessFromDpiAwarenessContext(u.GetWindowDpiAwarenessContext(hwnd))
+            return "dpi=%s awareness=%s" % (dpi, {0: "unaware", 1: "system", 2: "per-monitor"}.get(aw, aw))
+        except Exception as ex:  # Windows < 10 1607
+            return "dpi=? (%s)" % ex
+
+    def add_clipchildren(self, hwnd: int) -> None:
+        """O anfitrião não deve pintar por cima da janela filha (evita cintilação)."""
+        if self.ok and hwnd:
+            self._set(hwnd, GWL_STYLE, self._get(hwnd, GWL_STYLE) | WS_CLIPCHILDREN)
+
+    # -- incorporação ----------------------------------------------------------------
+    def embed(self, child: int, parent: int, w: int, h: int, x: int = 0, y: int = 0) -> bool:
+        """Torna `child` uma janela filha de `parent`, sem moldura, em (x, y) com w x h.
+
+        Ordem recomendada pela Microsoft (SetParent, observações): o estilo WS_CHILD é posto ANTES do SetParent e o
+        WS_POPUP retirado; na v0.2.0 o SetParent corria primeiro e a janela ficava num estado misto (popup com pai).
+        Cada passo vai para o apkit.log."""
         if not self.ok:
             return False
-        self.u.SetParent(child, parent)
-        self._set(child, GWL_STYLE, child_style(self._get(child, GWL_STYLE)))
-        self._set(child, GWL_EXSTYLE, child_exstyle(self._get(child, GWL_EXSTYLE)))
-        return bool(self.u.SetWindowPos(child, None, 0, 0, max(w, 1), max(h, 1),
-                                        SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW))
+        st0, ex0 = self.styles(child)
+        log.info("embed: hwnd=%#x pai=%#x estilo=%#010x ex=%#010x | filha: %s | pai: %s", child, parent, st0, ex0,
+                 self.dpi_info(child), self.dpi_info(parent))
+        self.add_clipchildren(parent)
+        self._set(child, GWL_STYLE, child_style(st0))
+        self._set(child, GWL_EXSTYLE, child_exstyle(ex0))
+        ctypes.windll.kernel32.SetLastError(0)
+        prev = self.u.SetParent(child, parent)
+        err = ctypes.windll.kernel32.GetLastError()
+        got = self.parent_of(child)
+        log.info("embed: SetParent devolveu %#x (erro %s); GetParent=%#x (esperado %#x)", int(prev or 0), err, got, parent)
+        if got != parent:
+            self.last_error = "SetParent falhou (erro %s)" % err
+            self._set(child, GWL_STYLE, st0)  # devolve a janela ao estado original
+            self._set(child, GWL_EXSTYLE, ex0)
+            return False
+        ok = bool(self.u.SetWindowPos(child, None, x, y, max(w, 1), max(h, 1),
+                                      SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW))
+        self.u.UpdateWindow(child)
+        st1, ex1 = self.styles(child)
+        log.info("embed: SetWindowPos(%d,%d %dx%d)=%s; estilo agora=%#010x ex=%#010x", x, y, w, h, ok, st1, ex1)
+        return ok and bool(st1 & WS_CHILD)
 
-    def resize(self, child: int, w: int, h: int) -> bool:
+    def resize(self, child: int, w: int, h: int, x: int = 0, y: int = 0) -> bool:
         if not self.ok or not child:
             return False
-        return bool(self.u.SetWindowPos(child, None, 0, 0, max(w, 1), max(h, 1), SWP_NOZORDER | SWP_NOACTIVATE))
+        return bool(self.u.SetWindowPos(child, None, x, y, max(w, 1), max(h, 1), SWP_NOZORDER | SWP_NOACTIVATE))
+
+    def release(self, child: int) -> None:
+        """Devolve a janela ao ambiente de trabalho (antes de fechar o anfitrião)."""
+        if self.ok and child and self.is_window(child):
+            st, ex = self.styles(child)
+            self._set(child, GWL_STYLE, (st & ~WS_CHILD) | WS_POPUP)
+            self.u.SetParent(child, None)
 
     def cursor_pos(self) -> tuple[int, int]:
         from ctypes import wintypes
@@ -120,9 +280,10 @@ class Win32:
 
         return self.u.WindowFromPoint(wintypes.POINT(int(x), int(y))) or 0
 
-    def right_button_down(self) -> bool:
-        self.u.GetAsyncKeyState.restype = ctypes.c_short
-        return bool(self.u.GetAsyncKeyState(0x02) & 0x8000)
+    def button_state(self, vk: int) -> tuple[bool, bool]:
+        """(carregado agora, carregado desde a última chamada)."""
+        v = self.u.GetAsyncKeyState(vk)
+        return bool(v & 0x8000), bool(v & 0x0001)
 
     def hide(self, child: int) -> None:
         if self.ok and child:
@@ -140,6 +301,34 @@ class Win32:
         self.u.AttachThreadInput(t_me, t_child, True)
         self.u.SetFocus(child)
         self.u.AttachThreadInput(t_me, t_child, False)
+
+    def has_focus(self, child: int) -> bool:
+        """O foco do teclado desta thread (ligada à do scrcpy) está na janela embebida?"""
+        from ctypes import wintypes
+
+        pid = wintypes.DWORD()
+        t_child = self.u.GetWindowThreadProcessId(child, ctypes.byref(pid))
+        t_me = ctypes.windll.kernel32.GetCurrentThreadId()
+        self.u.AttachThreadInput(t_me, t_child, True)
+        try:
+            return int(self.u.GetFocus() or 0) == int(child)
+        finally:
+            self.u.AttachThreadInput(t_me, t_child, False)
+
+
+def enable_mixed_dpi_hosting() -> None:
+    """Windows 10 1803+: permite que a janela principal tenha filhas de outro processo com outro modo de DPI
+    (o SetParent falhava/reescalava o scrcpy). Chamar antes de criar a janela principal."""
+    if not IS_WIN:
+        return
+    try:
+        f = ctypes.windll.user32.SetThreadDpiHostingBehavior
+        f.argtypes = [ctypes.c_int]
+        f.restype = ctypes.c_int
+        prev = f(1)
+        log.info("DPI_HOSTING_BEHAVIOR_MIXED activo (anterior=%s)", prev)
+    except Exception as ex:  # Windows mais antigo
+        log.info("SetThreadDpiHostingBehavior indisponível: %s", ex)
 
 
 _job = None

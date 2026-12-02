@@ -35,12 +35,12 @@ SETTING_DEFAULTS: dict = {
     "window_state": "maximized",  # maximized | normal | remember
     "win_geometry": "",
     "win_zoomed": True,
-    "schema": 3,                  # 3 = v0.2.1 (espelho em janela própria por omissão)
-    "mirror_mode": "window",      # window (scrcpy na sua janela, como na v0.1) | embedded (experimental)
+    "schema": 4,                  # 4 = v0.2.2 (ecrã incorporado por omissão)
+    "mirror_mode": "embedded",    # embedded (o ecrã dentro da coluna do APKit) | window (janela própria do scrcpy)
     "experimental": False,        # mostra as funções experimentais (macros, cópia de dados, rede/idioma por app, inspecção…)
     "tools_prefer": "system",     # system (PATH/WinGet primeiro, como na v0.1) | bundled
     "mirror_visible": True,
-    "mirror_auto_open": False,
+    "mirror_auto_open": True,     # abre (e volta a incorporar) o ecrã ao ligar o telemóvel
     "mirror_max_size": 1024,
     "mirror_bitrate": "8M",
     "mirror_awake": True,
@@ -81,12 +81,12 @@ class Config:
     window_state: str = "maximized"
     win_geometry: str = ""
     win_zoomed: bool = True
-    schema: int = 3
-    mirror_mode: str = "window"
+    schema: int = 4
+    mirror_mode: str = "embedded"
     experimental: bool = False
     tools_prefer: str = "system"
     mirror_visible: bool = True
-    mirror_auto_open: bool = False
+    mirror_auto_open: bool = True
     mirror_max_size: int = 1024
     mirror_bitrate: str = "8M"
     mirror_awake: bool = True
@@ -161,7 +161,9 @@ class Config:
         if int(d.get("schema", 1) or 1) < 3:  # definições da v0.2.0: volta ao caminho seguro do espelho
             c.mirror_mode, c.mirror_auto_open, c.mirror_visible, c.experimental = "window", False, True, False
             c.right_click = "menu"
-        c.schema = 3
+        if int(d.get("schema", 1) or 1) < 4:  # v0.2.2: o ecrã deve estar incorporado na janela do APKit
+            c.mirror_mode, c.mirror_auto_open = "embedded", True
+        c.schema = 4
         if not 0 <= c.mirror_max_size <= 8192:  # 0 = tamanho original; o resto não é um valor válido do scrcpy
             c.mirror_max_size = SETTING_DEFAULTS["mirror_max_size"]
         apps, seen = [], set()
