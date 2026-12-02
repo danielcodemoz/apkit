@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.2.4] - 2026-12-02
+
+Resposta ao teste da v0.2.3 no OPPO A40 real (Windows, scrcpy 5.0.1): a incorporação funcionou, mas havia 4 problemas.
+**Nenhuma função foi removida ou escondida.**
+
+### 1. Primeira abertura sem erro
+- O APKit só mexe na janela do scrcpy (reparentar/redimensionar) depois de o scrcpy ter **desenhado o 1.º vídeo**
+  (linha `texture: LxA` do registo) e a janela ter estabilizado (máx. 3 s) — antes mexia assim que a janela existia, em
+  plena inicialização do descodificador.
+- A abertura automática ao ligar o telemóvel espera 1 s depois de o adb estar pronto.
+- **Repetição silenciosa**: se o scrcpy sair nos primeiros segundos com erro, o APKit tenta de novo **2 vezes** (700 ms
+  entre tentativas) sem mostrar nada. Só depois aparece o aviso.
+- O aviso **nunca** mostra o registo cru do scrcpy: só as linhas de erro reais, ou «saiu com o código N». Código 0 ou
+  fechado pelo utilizador **não é erro**.
+- O Diagnóstico regista código de saída, tempo e método de cada tentativa.
+
+### 2. Ecrã maior
+- A coluna do ecrã é mais larga (automática: o que o telemóvel precisa para ocupar a altura toda, máx. 45 % da janela),
+  com **divisor arrastável** (25–65 %; duplo clique repõe o automático; a escolha fica guardada).
+- Moldura mínima à volta do ecrã; o vídeo preenche a área mantendo a proporção do telemóvel (a janela do scrcpy ajusta-se
+  à proporção real lida do registo, também ao rodar); os botões passam para uma **tira vertical** de 2 colunas (38 px,
+  não ficam pequenos) e libertam altura para o telemóvel. Acompanha o redimensionar da janela sem atraso.
+
+### 3. Ecrã inteiro a sério
+- O botão (ou **F11**) cobre o **monitor onde o APKit está** com uma janela sem moldura e o telemóvel centrado a ocupar a
+  altura; **Esc/F11** saem e o ecrã volta à coluna sem erro. Se não for possível, a coluna fica como estava e aparece um
+  aviso curto. A máquina de estados tem testes.
+
+### 4. Ecrã de volta nas outras páginas
+- Definições, «Sobre» e diálogos já não deixam a coluna em branco: a janela do scrcpy é cortada correctamente pelas
+  janelas-mãe (`WS_CLIPCHILDREN`), repintada (`RedrawWindow`) ao mudar de página/tema, ao mostrar a janela e ao fechar
+  diálogos; nos métodos em que a janela é «irmã» (sobreposição) aparece uma nota «em pausa» em vez do vazio.
+
+### 5. Instalar APK: aviso de «já instalado»
+- Antes de instalar compara-se o `packageName` e `versionCode/versionName` do APK com o instalado no telemóvel:
+  - **mesma versão** → «Esta versão já está instalada no telemóvel»: *Reinstalar mesmo assim (mantém os dados)* /
+    *Desinstalar e instalar de novo (apaga dados)* / *Cancelar*;
+  - **versão diferente** → «Vai substituir a versão X pela Y»; **inferior** → aviso de downgrade (pode falhar) com a opção
+    de usar `-d`.
+- Vale para arrastar e largar, vários APKs de uma vez (**um só resumo**: instalar tudo / ignorar os já instalados /
+  cancelar) e o botão da linha.
+- `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (assinatura diferente) tem mensagem em português e a opção de desinstalar e instalar.
+
+### Verificação
+Testes unitários novos (repetição, gate do 1.º vídeo, ecrã inteiro, já instalado, largura da coluna) e a matriz de layout.
+**Só se valida no telemóvel/Windows real:** o método de incorporação usado, a causa real da saída na 1.ª abertura, o ecrã
+inteiro no monitor e o repintar nas páginas.
+
 ## [0.2.3] - 2026-12-02
 
 Resposta ao teste da v0.2.2 no portátil Windows com o OPPO A40 real (o ecrã abria numa janela separada; o ecrã inicial
