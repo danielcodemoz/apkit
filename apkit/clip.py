@@ -24,15 +24,25 @@ def copy_image(im) -> bool:
         u.OpenClipboard.argtypes = [ctypes.c_void_p]
         u.SetClipboardData.argtypes = [wintypes.UINT, ctypes.c_void_p]
         u.SetClipboardData.restype = ctypes.c_void_p
+        k.GlobalFree.argtypes = [ctypes.c_void_p]
         h = k.GlobalAlloc(0x0042, len(data))  # GMEM_MOVEABLE | GMEM_ZEROINIT
+        if not h:
+            return False
         p = k.GlobalLock(h)
+        if not p:
+            k.GlobalFree(h)
+            return False
         ctypes.memmove(p, data, len(data))
         k.GlobalUnlock(h)
         if not u.OpenClipboard(None):
+            k.GlobalFree(h)  # ninguém ficou com o bloco: libertar
             return False
         try:
             u.EmptyClipboard()
-            return bool(u.SetClipboardData(8, h))  # CF_DIB
+            ok = bool(u.SetClipboardData(8, h))  # CF_DIB (em caso de sucesso o Windows passa a ser o dono do bloco)
+            if not ok:
+                k.GlobalFree(h)
+            return ok
         finally:
             u.CloseClipboard()
     except Exception:

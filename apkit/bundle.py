@@ -90,14 +90,12 @@ def plan_install(path: str, abilist: list[str] | None = None) -> InstallPlan:
             if not apk_names:
                 raise ApkError("O pacote não contém ficheiros .apk")
             apk_names = choose_splits(apk_names, abilist)
-            for n in apk_names:
-                zf.extract(n, plan.tmpdir)
-                plan.apks.append(str(Path(plan.tmpdir) / n))
+            for n in apk_names:  # extract() limpa `..` e caracteres inválidos no Windows: usar o caminho que devolve
+                plan.apks.append(zf.extract(n, plan.tmpdir))
             for e in manifest.get("expansions", []) or []:
                 f, dst = e.get("file"), e.get("install_path")
                 if f in names and dst:
-                    zf.extract(f, plan.tmpdir)
-                    plan.obbs.append((str(Path(plan.tmpdir) / f), "/sdcard/" + dst.lstrip("/")))
+                    plan.obbs.append((zf.extract(f, plan.tmpdir), "/sdcard/" + dst.lstrip("/")))
         # o pacote/versão vêm do APK base (o que tem manifesto com package)
         base = None
         for a in plan.apks:

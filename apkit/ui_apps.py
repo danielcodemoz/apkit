@@ -1,6 +1,7 @@
 """Aba «Apps»: lista de cartões, instalação (APK, .apks/.xapk, vários de uma vez) e menu «⋯ Mais»."""
 from __future__ import annotations
 
+import collections
 import logging
 import re
 import tkinter as tk
@@ -137,6 +138,8 @@ class AppCard(ctk.CTkFrame):
             self.v_apk.configure(text=T("card.apk_none"))
         elif not Path(e.apk).exists():
             self.v_apk.configure(text=T("card.apk_missing"), text_color=th.WARN)
+        elif bundle.is_bundle(e.apk):
+            self.v_apk.configure(text=T("card.apk_bundle", name=Path(e.apk).name), text_color=th.MUTED)
         elif ai:
             self.v_apk.configure(text=T("card.apk_ver", v=ai.version_name or "?", c=ai.version_code), text_color=th.MUTED)
         else:
@@ -153,7 +156,7 @@ class AppsMixin:
         self.cards: dict[str, AppCard] = {}
         self._drop_queue: list[str] = []
         self._dnd = False
-        self._menus: list[PopupMenu] = []
+        self._menus: collections.deque = collections.deque(maxlen=16)  # só os últimos (cada menu é recriado ao abrir)
         self.running_pkgs: set[str] = set()
 
     # ------------------------------------------------------------------ página
@@ -391,7 +394,8 @@ class AppsMixin:
         self._pids_due = 0
         self._wake.set()
 
-    def _install_work(self, path: str, dg: bool, uninstall_first: bool = False):
+    def _install_work(self, path: str, dg: bool, uninstall_first: bool = False, keep_data: bool = False,
+                      test_only: bool = False):
         """Executado numa thread. Devolve (info, resultado)."""
         plan = None
         try:
@@ -403,16 +407,16 @@ class AppsMixin:
         except (ApkError, Exception) as ex:
             return None, ex
         try:
-            if uninstall_first:
-                self.adb.uninstall(info.package)
+            if uninstall_first:  # só depois de o APK/pacote ter sido lido com sucesso (acima)
+                self.adb.uninstall(info.package, keep_data=keep_data)
             if plan:
-                res = self.adb.install_multiple(plan.apks, dg)
+                res = self.adb.install_multiple(plan.apks, dg, test_only)
                 if res.ok:
                     for local, remote in plan.obbs:
                         self.adb.shell("mkdir", "-p", remote.rsplit("/", 1)[0], timeout=10)
                         self.adb.push(local, remote)
             else:
-                res = self.adb.install(path, dg)
+                res = self.adb.install(path, dg, test_only)
         finally:
             if plan:
                 plan.cleanup()
@@ -459,7 +463,7 @@ class AppsMixin:
 
         self.bg(work, done)
 
-    def install_apk(self, path: str, then=None, downgrade=None, uninstall_first: bool = False):
+    def install_apk(self, path: str, then=None, downgrade=None, uninstall_first: bool = False, test_only: bool = False):
         then = then or (lambda: None)
         if not self.need_device():
             return then()
@@ -492,7 +496,7 @@ class AppsMixin:
                 return then()
             self.install_failed(info, path, res, dg, then)
 
-        self.bg(lambda: self._install_work(path, dg, uninstall_first), done)
+        self.bg(lambda: self._install_work(path, dg, uninstall_first, test_only=test_only), done)
 
     def install_failed(self, info, path, res, dg, then):
         code = res.code
@@ -506,6 +510,11 @@ class AppsMixin:
                               [("yes", T("btn.install_downgrade"), "primary"), ("no", T("btn.cancel"), "ghost")])
             if ans == "yes":
                 return self.install_apk(path, then=then, downgrade=True)
+        elif code == "INSTALL_FAILED_TEST_ONLY":
+            ans = self.dialog(T("dlg.install_failed"), T("dlg.test_only_q"),
+                              [("yes", T("btn.install_test"), "primary"), ("no", T("btn.cancel"), "ghost")])
+            if ans == "yes":
+                return self.install_apk(path, then=then, downgrade=dg, test_only=True)
         else:
             msg = install_error_text(code) or T("err.generic", raw=res.raw[-400:] or "-")
             kind = parsers.classify_adb_error(res.raw or "")
@@ -562,8 +571,8 @@ class AppsMixin:
             return
 
         def work():
-            self.adb.uninstall(e.package, keep_data=True)
-            return self._install_work(e.apk, True)
+            # o APK é validado antes de desinstalar: um ficheiro estragado já não deixa a app removida
+            return self._install_work(e.apk, True, uninstall_first=True, keep_data=True)
 
         def done(out):
             self.set_busy(e.package)

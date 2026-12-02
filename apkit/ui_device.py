@@ -196,6 +196,25 @@ class DeviceMixin:
         body.pack(fill="both", expand=True, padx=16, pady=(0, 14))
         return c, body
 
+    def shutdown_device(self):
+        """Ao fechar: pára macros, gravação de toques e a gravação de vídeo (senão o scrcpy/getevent/screenrecord ficam órfãos)."""
+        self.macro_stop.set()
+        tr, self.touch_rec = self.touch_rec, None
+        rec = getattr(self, "rec", None)
+
+        def work():
+            for fn in (tr.stop if tr else None, rec.abort if rec else None):
+                if fn:
+                    try:
+                        fn()
+                    except Exception:
+                        log.exception("shutdown")
+
+        if tr or rec:
+            t = threading.Thread(target=work, daemon=True)
+            t.start()
+            t.join(8)
+
     def device_enter(self):
         self._live_due = 0
         self._quick_due = 0
@@ -571,9 +590,18 @@ class DeviceMixin:
             p = filedialog.askopenfilename(parent=d, title=T("macro.load"), initialdir=str(self.macro_dir()), filetypes=[("TXT", "*.txt")])
             if p:
                 box.delete("1.0", "end")
-                box.insert("1.0", Path(p).read_text(encoding="utf-8"))
+                box.insert("1.0", Path(p).read_text(encoding="utf-8-sig"))  # o Bloco de Notas grava com BOM
 
-        d.button(T("btn.close"), None, "primary", command=lambda: (self.macro_stop.set(), self.touch_rec and self.touch_rec.stop()))
+        def on_close():  # botão Fechar, Esc ou X: parar a macro e a gravação de toques (o getevent ficava a correr)
+            self.macro_stop.set()
+            tr, self.touch_rec = self.touch_rec, None
+            if tr:
+                got = tr.stop()
+                if got:
+                    self.macro_steps = got
+
+        d.on_close = on_close
+        d.button(T("btn.close"), None, "primary")
         d.button(T("macro.stop"), None, "secondary", "stop", command=self.macro_stop.set, keep=True)
         d.button(T("macro.run"), None, "secondary", "play", command=run, keep=True)
         rec_btn = d.button(T("macro.record"), None, "secondary", "record", command=rec_toggle, keep=True)

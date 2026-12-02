@@ -67,8 +67,14 @@ def storage_root() -> Path:
     return Path(_root_override) if _root_override else downloads() / "APKit"
 
 
+_RESERVED = {"CON", "PRN", "AUX", "NUL", *("COM%d" % i for i in range(1, 10)), *("LPT%d" % i for i in range(1, 10))}
+
+
 def safe_dirname(name: str) -> str:
-    s = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", (name or "").strip()).strip(" .")
+    """Nome seguro como pasta/ficheiro no Windows (sem caracteres proibidos, nomes reservados, `.`/espaço no fim)."""
+    s = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", (name or "").strip())[:100].strip(" .")
+    if s.split(".")[0].upper() in _RESERVED:
+        s = "_" + s
     return s or "Dispositivo"
 
 
@@ -92,8 +98,10 @@ def out_file(app_name: str, prefix: str, ext: str, suffix: str = "", sub: str = 
 def store(tmp_file: Path, dest: Path) -> Path:
     """Move `tmp_file` para `dest`, criando a pasta só agora (guardado de verdade)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists():
-        dest = dest.with_name("%s_%d%s" % (dest.stem, int(datetime.now().microsecond), dest.suffix))
+    base, n = dest, 1
+    while dest.exists():  # nunca sobrepõe: nome_1, nome_2, ...
+        dest = base.with_name("%s_%d%s" % (base.stem, n, base.suffix))
+        n += 1
     shutil.move(str(tmp_file), str(dest))
     return dest
 
