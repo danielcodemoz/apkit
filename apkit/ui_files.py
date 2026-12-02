@@ -126,6 +126,14 @@ class FilesMixin:
         st.map("Apk.Treeview.Heading", background=[("active", th.pick(th.RAISED))])
         st.layout("Apk.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
 
+    def set_fnote(self, text: str = ""):
+        """Linha de aviso por baixo do filtro: só ocupa espaço quando há algo a dizer."""
+        self.fnote.configure(text=text)
+        if text:
+            self.fnote.grid()
+        else:
+            self.fnote.grid_remove()
+
     def files_enter(self):
         if self.device_ready and hasattr(self, "tree") and not self.fitems:
             self.files_load()
@@ -147,32 +155,32 @@ class FilesMixin:
             return
         self.fpath_e.delete(0, "end")
         self.fpath_e.insert(0, self.fpath)
-        self.fnote.configure(text="")
+        self.set_fnote("")
         if not self.device_ready:
             self.tree.delete(*self.tree.get_children())
-            self.fnote.configure(text=T("msg.need_phone"))
+            self.set_fnote(T("msg.need_phone"))
             return
         want = self.fpath
 
         def done(res):
-            if want != self.fpath:
+            if want != self.fpath or not self.tree.winfo_exists():
                 return
             self.tree.delete(*self.tree.get_children())
             self.fitems = {}
             if isinstance(res, AdbError):
                 msg = {"ls_permission": T("files.err_perm"), "ls_missing": T("files.err_missing"),
                        "ls_notdir": T("files.err_notdir")}.get(res.code, T("files.err_other", err=res.detail[-120:]))
-                self.fnote.configure(text=msg)
+                self.set_fnote(msg)
                 return
             if isinstance(res, Exception):
-                self.fnote.configure(text=str(res))
+                self.set_fnote(str(res))
                 return
             for it in res:
                 iid = self.tree.insert("", "end", text="  " + it.name, image=self._fphotos["dir" if it.is_dir else "file"],
                                        values=("" if it.is_dir else parsers.human_bytes(it.size), it.date))
                 self.fitems[iid] = it
             if not res:
-                self.fnote.configure(text=T("files.empty"))
+                self.set_fnote(T("files.empty"))
 
         self.bg(lambda: self.adb.list_dir(want), done)
 

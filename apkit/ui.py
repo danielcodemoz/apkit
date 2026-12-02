@@ -139,6 +139,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             t0 = time.perf_counter()
             f = ctk.CTkFrame(self.main, fg_color=th.BG, corner_radius=0)
             self.pages[pid] = f
+            f._align_page = True  # type: ignore[attr-defined]  # layout_check: blocos com a mesma margem
             getattr(self, "build_page_" + pid)(f)
             log.info("página %s construída em %.0f ms", pid, (time.perf_counter() - t0) * 1000)
         return self.pages[pid]

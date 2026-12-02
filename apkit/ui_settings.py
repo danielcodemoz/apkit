@@ -12,7 +12,7 @@ import customtkinter as ctk
 from . import __version__, config as cfgmod, dialogs, diagnostics, icons, paths, tools, update
 from . import theme as th
 from .i18n import T, get_lang, set_lang
-from .widgets import F, PageHeader, btn, card, entry, label, option, segmented, separator, switch, tip
+from .widgets import F, Flow, PageHeader, btn, card, entry, label, option, segmented, separator, switch, tip
 
 log = logging.getLogger("apkit")
 
@@ -363,10 +363,10 @@ class SettingsMixin:
         label(b, "adb: %s [%s]\nscrcpy: %s [%s] %s" % (adb_p or "—", tools.tool_source(adb_p) or "—", scr_p or "—",
                                                        tools.tool_source(scr_p) or "—", tools.scrcpy_version() if scr_p else ""),
               11, color=th.FAINT, wraplength=360, justify="left").pack(anchor="w", pady=(2, 6))
-        r3 = ctk.CTkFrame(b, fg_color="transparent")
+        r3 = Flow(b, gap=th.GAP)
         r3.pack(fill="x", pady=(4, 0))
-        btn(r3, T("diag.button"), self.export_diagnostic, "secondary", "bug", height=32, size=12).pack(side="left")
-        btn(r3, T("set.open_logs"), lambda: self.open_folder(paths.logs_dir()), "ghost", "folder", height=32, size=12).pack(side="left", padx=6)
+        r3.add(btn(r3, T("diag.button"), self.export_diagnostic, "secondary", "bug", height=th.H_SM, size=12))
+        r3.add(btn(r3, T("set.open_logs"), lambda: self.open_folder(paths.logs_dir()), "ghost", "folder", height=th.H_SM, size=12))
 
     def check_updates(self, silent: bool = False):
         def done(r):

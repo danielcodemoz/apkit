@@ -110,6 +110,7 @@ class MirrorMixin:
 
         # barra de botões em grelha (não corta: 6 colunas fixas)
         tb = ctk.CTkFrame(self.mcol, fg_color="transparent")
+        tb._align_grid = True  # type: ignore[attr-defined]  # layout_check: botões iguais e equidistantes
         tb.grid(row=3, column=0, sticky="ew", padx=11, pady=(6, 2))
         self.tool_btns: dict[str, ctk.CTkButton] = {}
         specs = [

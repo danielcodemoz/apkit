@@ -78,7 +78,7 @@ S: dict[str, dict[str, str]] = {
     "apps.title": {"pt": "As tuas apps", "en": "Your apps"},
     "apps.empty": {"pt": "Sem apps. Carrega em «Adicionar app» ou larga um .apk aqui.",
                    "en": "No apps. Press “Add app” or drop an .apk here."},
-    "drop.hint": {"pt": "Larga um ficheiro .apk aqui para o instalar", "en": "Drop an .apk file here to install it"},
+    "drop.hint": {"pt": "Larga aqui ficheiros .apk (vários de uma vez) para os instalar", "en": "Drop .apk files here (several at once) to install them"},
     "drop.sub": {"pt": "Funciona com vários ficheiros de uma vez.", "en": "Works with several files at once."},
     "drop.not_apk": {"pt": "Só ficheiros .apk podem ser instalados.", "en": "Only .apk files can be installed."},
     "opt.downgrade": {"pt": "Permitir instalar versão mais antiga (-d)", "en": "Allow installing an older version (-d)"},
