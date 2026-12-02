@@ -113,3 +113,12 @@ def test_am_start_task_brought_to_front_is_success(adb):
     assert ok
     adb.rec.out = "Error: Activity not started, unable to resolve Intent { act=android.intent.action.VIEW }"
     assert adb.start_activity("com.x.app", action="android.intent.action.VIEW", uri="meuapp://x")[0] is False
+
+
+def test_requested_permissions_with_suffix_are_parsed():
+    dump = ("Packages:\n  Package [com.x.app] (abc):\n    userId=10234\n    versionCode=1 minSdk=24 targetSdk=35\n"
+            "    versionName=1.0\n    requested permissions:\n      android.permission.INTERNET\n"
+            "      android.permission.READ_SMS: restricted=true\n      android.permission.CAMERA\n"
+            "    install permissions:\n      android.permission.INTERNET: granted=true\n")
+    d = parsers.parse_package_details(dump, "com.x.app")
+    assert d.requested == ["android.permission.INTERNET", "android.permission.READ_SMS", "android.permission.CAMERA"]

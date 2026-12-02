@@ -642,6 +642,10 @@ class Recorder:
                     self.started = time.time()
                     return
                 self._kill_remote()
+                try:  # a tentativa falhou mas o adb cliente continuava vivo (e start() falhado nunca chega a abort())
+                    seg["proc"].terminate()
+                except OSError:
+                    pass
                 out = out or "o ficheiro nunca foi criado no telemóvel"
             last_out = out
             last_code = parsers.diagnose_screenrecord(out, seg["proc"].poll())

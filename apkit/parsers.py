@@ -490,8 +490,10 @@ def parse_package_details(output: str, package: str) -> PkgDetails | None:
         if s.endswith(":") and not s.startswith("android.") and not s.startswith("com."):
             section = ""
             continue
-        if section == "req" and re.match(r"^[\w.]+$", s):
-            d.requested.append(s)
+        if section == "req":
+            m = re.match(r"^([\w.]+)(?::\s.*)?$", s)  # o Android 13+ pode acrescentar «: restricted=true» ao nome
+            if m:
+                d.requested.append(m.group(1))
         elif section in ("inst", "run"):
             m = re.match(r"^([\w.]+): granted=(true|false)", s)
             if m:
