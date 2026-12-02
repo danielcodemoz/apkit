@@ -4,7 +4,7 @@
 Chaves úteis em state.json: mode (device|unauthorized|none), restricted, incompatible{pkg},
 crash_on_launch{pkg}, rec_mode (ok|needs_size|denied|always_fail|silent_exit), no_pkill.
 """
-import json, os, re, sys, time
+import json, os, re, shlex, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -470,16 +470,19 @@ def main(argv):
             if not a.startswith("-"):
                 rpath(a).unlink(missing_ok=True)
         return 0
-    # comandos numa só string
-    m = re.match(r"stat -c %s '([^']+)'", line)
-    if m:
-        f = rpath(m.group(1))
+    # comandos numa só string: o telemóvel interpreta-a com `sh -c`, por isso o fake também separa com shlex
+    # (com aspas ou sem elas é igual no shell real)
+    try:
+        toks = shlex.split(line)
+    except ValueError:
+        toks = line.split()
+    if toks[:3] == ["stat", "-c", "%s"] and len(toks) > 3:
+        f = rpath(toks[3])
         if f.exists():
             out(str(f.stat().st_size))
         return 0
-    m = re.match(r"ls -la '([^']+)'", line)
-    if m:
-        ls_la(m.group(1))
+    if toks[:2] == ["ls", "-la"] and len(toks) > 2:
+        ls_la(toks[2])
         return 0
     if line.startswith("settings get global airplane_mode_on"):
         out("0\n0\n1\n1\n1\n0\nNight mode: no\n1.0")
@@ -496,11 +499,11 @@ def main(argv):
     if line.startswith("top "):
         out("Tasks: 300 total\n  PID USER  %CPU RES ARGS\n 1234 u0_a1  12.0 100M com.statusgo.app.debug")
         return 0
-    m = re.match(r"rm (-rf |-f )?'([^']+)'", line)
-    if m:
-        p = fs_path(m.group(2))
-        if "restricted" in m.group(2):
-            out("rm: %s: Permission denied" % m.group(2))
+    if toks[:1] == ["rm"] and len(toks) > 1:
+        target = next((t for t in toks[1:] if not t.startswith("-")), "")
+        p = fs_path(target)
+        if "restricted" in target:
+            out("rm: %s: Permission denied" % target)
             return 1
         if p.is_dir():
             import shutil
@@ -508,14 +511,12 @@ def main(argv):
         else:
             p.unlink(missing_ok=True)
         return 0
-    m = re.match(r"mkdir -p '([^']+)'", line)
-    if m:
-        fs_path(m.group(1)).mkdir(parents=True, exist_ok=True)
+    if toks[:2] == ["mkdir", "-p"] and len(toks) > 2:
+        fs_path(toks[2]).mkdir(parents=True, exist_ok=True)
         return 0
-    m = re.match(r"ls '([^']+)'", line)
-    if m:
-        f = rpath(m.group(1))
-        out(m.group(1) if (f.exists() or fs_path(m.group(1)).exists()) else "ls: %s: No such file or directory" % m.group(1))
+    if toks[:1] == ["ls"] and len(toks) > 1:
+        f = rpath(toks[1])
+        out(toks[1] if (f.exists() or fs_path(toks[1]).exists()) else "ls: %s: No such file or directory" % toks[1])
         return 0
     if line.startswith("echo ") or line.startswith("id") or line.startswith("uname"):
         out("shell-ok: " + line)

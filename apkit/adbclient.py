@@ -1,8 +1,9 @@
 """Operações de alto nível sobre o adb (todas bloqueantes: chamar em threads)."""
 from __future__ import annotations
 
-import shutil
 import os
+import shlex
+import shutil
 import subprocess
 import threading
 import time
@@ -10,6 +11,11 @@ from pathlib import Path
 
 from . import parsers, paths, tools
 from .parsers import Device, InstallResult, PkgDetails, PkgInfo
+
+
+def q(arg) -> str:
+    """Escapa um argumento para o shell do Android (sh/mksh): `'...'`, com `'` -> `'\\''`."""
+    return shlex.quote(str(arg))
 
 
 class AdbError(Exception):
@@ -53,7 +59,9 @@ class Adb:
             return tools.Result(127, "", "adb not found", missing=True)
 
     def shell(self, *args: str, timeout: float = 15.0) -> tools.Result:
-        return self.run("shell", *args, timeout=timeout)
+        """`adb shell <args>`. O adb junta os argumentos com espaços e o shell do telemóvel volta a
+        interpretá-los (`&`, `;`, `$`, `?`, aspas...), por isso cada um é escapado aqui."""
+        return self.run("shell", *[q(a) for a in args], timeout=timeout)
 
     def sh(self, command: str, timeout: float = 15.0) -> tools.Result:
         """Comando de shell numa só string (o telemóvel interpreta pipes, $(), etc.)."""
@@ -107,6 +115,9 @@ class Adb:
         r = self.shell("df", "-k", "/data", timeout=8)
         if r.ok:
             out["storage"] = parsers.parse_df(r.out)
+        cpu = self.cpu_stat()  # o gráfico de CPU do separador Dispositivo precisa disto
+        if cpu:
+            out["cpu_stat"] = cpu
         return out
 
     # -- ligação sem fios -----------------------------------------------------
@@ -144,7 +155,7 @@ class Adb:
         return parsers.parse_pm_path(r.out) if r.ok else []
 
     def remote_size(self, remote: str) -> int | None:
-        r = self.sh("stat -c %%s '%s' 2>/dev/null || ls -l '%s' 2>/dev/null" % (remote, remote), timeout=8)
+        r = self.sh("stat -c %%s %s 2>/dev/null || ls -l %s 2>/dev/null" % (q(remote), q(remote)), timeout=8)
         return parsers.parse_file_size(r.out)
 
     def pids(self, package: str) -> set[int]:
@@ -176,7 +187,7 @@ class Adb:
         return parsers.parse_install_result(r.text)
 
     def push(self, local: str, remote: str) -> bool:
-        self.sh("mkdir -p '%s'" % remote.rsplit("/", 1)[0], timeout=10)
+        self.sh("mkdir -p %s" % q(remote.rsplit("/", 1)[0] or "/"), timeout=10)
         return self.run("push", local, remote, timeout=600).ok
 
     def uninstall(self, package: str, keep_data: bool = False) -> tuple[bool, str]:
@@ -220,7 +231,7 @@ class Adb:
         r = self.shell("pm", "clear", "--cache-only", package, timeout=30)
         if parsers.parse_success(r.out):
             return True, r.text
-        r2 = self.sh("run-as %s sh -c 'rm -rf cache/* code_cache/*' 2>&1; echo rc=$?" % package, timeout=20)
+        r2 = self.sh("run-as %s sh -c 'rm -rf cache/* code_cache/*' 2>&1; echo rc=$?" % q(package), timeout=20)
         if "rc=0" in r2.out:
             return True, r2.text
         return False, (r.text + "\n" + r2.text).strip()
@@ -237,7 +248,10 @@ class Adb:
 
     def set_app_locale(self, package: str, locale: str) -> tuple[bool, str]:
         """Idioma por app (Android 13+). locale vazio = voltar ao do sistema."""
-        r = self.shell("cmd", "locale", "set-app-locales", package, "--locales", locale if locale else "", timeout=15)
+        args = ["cmd", "locale", "set-app-locales", package]
+        if locale:  # sem `--locales` o Android volta ao idioma do sistema (um argumento vazio perdia-se no adb)
+            args += ["--locales", locale]
+        r = self.shell(*args, timeout=15)
         return r.ok and "Exception" not in r.text and "Error" not in r.text, r.text
 
     def set_app_network(self, package: str, enabled: bool) -> tuple[bool, str]:
@@ -293,8 +307,10 @@ class Adb:
 
     def text(self, value: str) -> bool:
         """Escreve texto no campo em foco (`input text`, sem espaços problemáticos)."""
-        safe = value.replace("%", "%25").replace(" ", "%s")
-        return self.shell("input", "text", safe, timeout=10).ok
+        ok = True
+        for chunk in parsers.input_text_chunks(value):
+            ok = self.shell("input", "text", chunk, timeout=10).ok and ok
+        return ok
 
     def tap(self, x: int, y: int) -> bool:
         return self.shell("input", "tap", str(int(x)), str(int(y)), timeout=8).ok
@@ -378,7 +394,7 @@ class Adb:
         """Cópia dos dados da app (só apps debuggable: usa run-as + tar)."""
         tmp = paths.tmp_dir() / ("bk_%d.tar" % int(time.time() * 1000))
         with open(tmp, "wb") as f:
-            p = subprocess.run(self._base() + ["exec-out", "run-as", package, "tar", "cf", "-", "."],
+            p = subprocess.run(self._base() + ["exec-out", "run-as", q(package), "tar", "cf", "-", "."],
                                stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.PIPE, timeout=600,
                                creationflags=tools.popen_flags())
         err = p.stderr.decode("utf-8", "replace")
@@ -393,7 +409,7 @@ class Adb:
         if not r.ok:
             return False, r.text
         self.force_stop(package)
-        r2 = self.sh("run-as %s sh -c 'tar xf %s' 2>&1; echo rc=$?" % (package, remote), timeout=120)
+        r2 = self.sh("run-as %s sh -c 'tar xf %s' 2>&1; echo rc=$?" % (q(package), remote), timeout=120)
         self.shell("rm", "-f", remote, timeout=8)
         return "rc=0" in r2.out, r2.text
 
@@ -410,7 +426,7 @@ class Adb:
 
     # -- ficheiros do telemóvel -------------------------------------------------
     def list_dir(self, path: str) -> list[parsers.RemoteFile]:
-        r = self.sh("ls -la '%s/' 2>&1" % path.rstrip("/").replace("'", "'\\''"), timeout=15)
+        r = self.sh("ls -la %s 2>&1" % q(path.rstrip("/") + "/"), timeout=15)
         items = parsers.parse_ls(r.out)
         if not items:
             err = parsers.ls_error(r.out)
@@ -421,11 +437,11 @@ class Adb:
         return items
 
     def remove(self, path: str, recursive: bool = False) -> tuple[bool, str]:
-        r = self.sh("rm %s'%s' 2>&1" % ("-rf " if recursive else "-f ", path.replace("'", "'\\''")), timeout=30)
+        r = self.sh("rm %s%s 2>&1" % ("-rf " if recursive else "-f ", q(path)), timeout=30)
         return r.ok and "denied" not in r.out.lower() and "No such" not in r.out, r.text
 
     def mkdir(self, path: str) -> tuple[bool, str]:
-        r = self.sh("mkdir -p '%s' 2>&1" % path.replace("'", "'\\''"), timeout=15)
+        r = self.sh("mkdir -p %s 2>&1" % q(path), timeout=15)
         return r.ok and "denied" not in r.out.lower() and "Read-only" not in r.out, r.text
 
     def push_to(self, local: str, remote_dir: str) -> tuple[bool, str]:
@@ -608,7 +624,7 @@ class Recorder:
         raise RecorderError(last_code, last_out)
 
     def _remote_exists(self, remote: str) -> bool:
-        r = self.adb.sh("ls '%s' 2>&1" % remote, timeout=8)
+        r = self.adb.sh("ls %s 2>&1" % q(remote), timeout=8)
         return r.ok and "No such file" not in r.out and remote.split("/")[-1] in r.out
 
     # -- estado ------------------------------------------------------------------
