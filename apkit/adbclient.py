@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import shutil
 import os
+import itertools
 import queue
 import subprocess
 import threading
@@ -462,7 +463,8 @@ class Adb:
     def screenshot(self, label: str = "") -> Path:
         """Captura de ecrã: screencap + pull (com alternativa em /data/local/tmp)."""
         last = ""
-        for remote in ("/sdcard/apkit_cap.png", "/data/local/tmp/apkit_cap.png"):
+        uid = "%d_%d" % (int(time.time() * 1000) % 10**9, next(_cap_counter))  # único: capturas em paralelo não se pisam
+        for remote in ("/sdcard/apkit_cap_%s.png" % uid, "/data/local/tmp/apkit_cap_%s.png" % uid):
             r = self.shell("screencap", "-p", remote, timeout=20)
             if not r.ok:
                 last = r.text
@@ -794,6 +796,9 @@ class ScrcpyRecorder:
                 self.proc.terminate()
         except Exception:
             pass
+
+
+_cap_counter = itertools.count(1)
 
 
 class LogStream:
