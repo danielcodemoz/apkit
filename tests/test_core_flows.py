@@ -24,7 +24,8 @@ def app(tmp_path, monkeypatch):
 def test_device_is_detected(app):
     assert wait_until(app, lambda: app.device_ready, 40)
     assert app.dev_info.get("name") == "OPPO A40"
-    assert "OPPO A40" in app.chip.cget("text")
+    assert wait_until(app, lambda: app._splash is None, 40)  # durante o arranque a barra está compacta (janela escondida)
+    assert wait_until(app, lambda: "OPPO A40" in app.chip.cget("text"), 10)
     assert app.m_state in ("idle", "starting")  # o espelho NÃO abre sozinho
 
 
