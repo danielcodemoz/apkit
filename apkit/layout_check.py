@@ -68,18 +68,19 @@ def check(root, min_overlap: int = 6) -> list[str]:
             if isinstance(c, ctk.CTkScrollableFrame):
                 pass
             walk(c)
-        # texto cortado (botões/rótulos sem quebra de linha)
+        # texto cortado: o widget recebeu menos largura do que pediu (o contentor não chegou)
         if isinstance(w, (ctk.CTkButton, ctk.CTkLabel)) and w.winfo_ismapped():
             try:
                 text = w.cget("text")
                 if text and not (isinstance(w, ctk.CTkLabel) and int(w.cget("wraplength") or 0) > 0):
-                    need = (max(w._font.measure(t) for t in (text.splitlines() or [text])) + (24 if (isinstance(w, ctk.CTkButton) and w.cget("image")) else 0)) * (
-                        w._get_widget_scaling() if hasattr(w, "_get_widget_scaling") else 1.0)
-                    got = w.winfo_width()
-                    if isinstance(w, ctk.CTkButton) and got + 4 + need * 0.05 < need and need > 30:
-                        issues.append("texto cortado %s (precisa %d, tem %d)" % (_name(w), need, got))
-                    elif isinstance(w, ctk.CTkLabel) and got + 8 + got * 0.04 < max(w._font.measure(t) for t in (text.splitlines() or [text])) * w._get_widget_scaling() and need > 30:
-                        issues.append("texto cortado %s (precisa %d, tem %d)" % (_name(w), need, got))
+                    got, req = w.winfo_width(), w.winfo_reqwidth()
+                    if req > 30 and got + 3 < req:
+                        issues.append("texto cortado %s (pediu %d, recebeu %d)" % (_name(w), req, got))
+                    else:  # largura fixada à força (ex.: botão de 28 px com texto): estima o texto e dá 15 % de folga
+                        sc = w._get_widget_scaling() if hasattr(w, "_get_widget_scaling") else 1.0
+                        need = max(w._font.measure(t) for t in (text.splitlines() or [text])) * sc
+                        if need > 30 and got < need * 0.85 - 6:
+                            issues.append("texto cortado %s (precisa ~%d, tem %d)" % (_name(w), need, got))
             except Exception:
                 pass
         # fora da janela (na horizontal; na vertical só se não estiver dentro de uma área com scroll)
