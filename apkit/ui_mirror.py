@@ -191,10 +191,21 @@ class MirrorMixin:
         for w in (e, self.e_icon, self.e_title, self.e_detail):
             w.bind("<Button-3>", lambda ev: self.mirror_context(ev.x_root, ev.y_root))
 
+    _e_txt = ""
+    _e_narrow = False
+
+    def _e_short(self, txt: str) -> str:
+        return txt.split()[0] if self._e_narrow and txt else txt
+
     def _empty_wrap(self, w: int, h: int):
         """Texto do estado vazio ajustado à largura do telemóvel; dicas só quando há altura."""
         if self.empty is None:
             return
+        narrow = w < 170
+        if narrow != self._e_narrow:
+            self._e_narrow = narrow
+            if self._e_txt:
+                self.e_open.configure(text=self._e_short(self._e_txt))
         wrap = max(w - 40, 120)
         for lb in (self.e_title, self.e_detail, self.e_tips):
             lb.configure(wraplength=wrap)
@@ -595,7 +606,8 @@ class MirrorMixin:
                     txt = T("mir.cancel_btn") if st == "starting" else T("mir.close_btn")
                 else:
                     txt = T("mir.retry_again") if st in ("failed",) else T("mir.retry")
-                self.e_open.configure(text=txt, image=icons.icon("x" if alive else "phone", "on_accent", 20),
+                self._e_txt = txt
+                self.e_open.configure(text=self._e_short(txt), image=icons.icon("x" if alive else "phone", "on_accent", 20),
                                       state="normal" if (self.device_ready or alive) else "disabled")
                 if st in ("failed", "missing"):
                     self.e_diag.grid()

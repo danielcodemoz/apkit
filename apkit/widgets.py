@@ -89,7 +89,7 @@ def entry(parent, **kw):
 
 def option(parent, values, variable=None, command=None, width=150, **kw):
     return ctk.CTkOptionMenu(parent, values=values, variable=variable, command=command, width=width, height=th.H_MD,
-                             corner_radius=8, font=F(13), dropdown_font=F(13), fg_color=th.SURFACE2,
+                             corner_radius=8, font=F(13), dropdown_font=F(13), dynamic_resizing=False, fg_color=th.SURFACE2,
                              button_color=th.RAISED, button_hover_color=th.BORDER, text_color=th.TEXT,
                              dropdown_fg_color=th.SURFACE, dropdown_text_color=th.TEXT,
                              dropdown_hover_color=th.RAISED, **kw)
