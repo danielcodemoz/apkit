@@ -11,6 +11,7 @@ from apkit import guide, wireless
 from test_audit_fake import FAKE, adb  # noqa: F401  (fixture)
 
 PC = ["192.168.1.10"]
+needs_fake = pytest.mark.skipif(os.name == "nt", reason="adb falso é um script com shebang")
 NOSLEEP = lambda s: None  # noqa: E731
 
 ROUTE = """10.20.0.0/16 dev rmnet_data1 proto kernel scope link src 10.20.4.9
@@ -65,6 +66,7 @@ def _set(tmp_path, **kw):
     p.write_text(json.dumps(s))
 
 
+@needs_fake
 def test_setup_cable_happy_path(adb, tmp_path):
     seen = []
     o = wireless.setup_cable(adb, pc_ips=PC, progress=seen.append, sleep=NOSLEEP)
@@ -73,12 +75,14 @@ def test_setup_cable_happy_path(adb, tmp_path):
     assert [s.key for s in seen] == [s.key for s in o.steps]  # a interface vê cada passo à medida que acontece
 
 
+@needs_fake
 def test_setup_cable_no_wifi(adb, tmp_path):
     _set(tmp_path, no_wifi=True)
     o = wireless.setup_cable(adb, pc_ips=PC, sleep=NOSLEEP)
     assert not o.ok and o.problem == "no_wifi"
 
 
+@needs_fake
 def test_setup_cable_other_network_is_explained(adb, tmp_path):
     o = wireless.setup_cable(adb, pc_ips=["192.168.0.4"], sleep=NOSLEEP)
     assert not o.ok and o.problem == "other_network"
@@ -87,6 +91,7 @@ def test_setup_cable_other_network_is_explained(adb, tmp_path):
     assert not st.exists() or "tcpip" not in json.loads(st.read_text())  # nem chegou a mexer no telemóvel
 
 
+@needs_fake
 def test_reconnect_and_disconnect(adb, tmp_path):
     last = {"ip": "192.168.1.23", "port": 5555}
     o = wireless.reconnect(adb, last, pc_ips=PC)
@@ -100,6 +105,7 @@ def test_reconnect_and_disconnect(adb, tmp_path):
     assert "wifi" not in json.loads(_state(tmp_path).read_text())
 
 
+@needs_fake
 def test_pair_flow_uses_mdns_for_the_connect_port(adb, tmp_path):
     _set(tmp_path, mdns=[["adb-X-1", "_adb-tls-connect._tcp.", "192.168.1.23:37099"]])
     o = wireless.pair_and_connect(adb, "192.168.1.23:41221", "123456", pc_ips=PC, sleep=NOSLEEP)
@@ -110,6 +116,7 @@ def test_pair_flow_uses_mdns_for_the_connect_port(adb, tmp_path):
     assert n.problem == "other_network"
 
 
+@needs_fake
 def test_pair_without_mdns_port_gives_a_hint(adb, tmp_path):
     o = wireless.pair_and_connect(adb, "192.168.1.23:41221", "123456", pc_ips=PC, sleep=NOSLEEP)
     assert not o.ok and o.problem == "no_connect_port"
