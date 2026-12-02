@@ -31,6 +31,12 @@ WS_EX_WINDOWEDGE = 0x00000100
 WS_EX_CLIENTEDGE = 0x00000200
 WS_EX_DLGMODALFRAME = 0x00000001
 WS_EX_STATICEDGE = 0x00020000
+GWLP_HWNDPARENT = -8
+WS_EX_TOOLWINDOW = 0x00000080
+HWND_TOP = 0
+SWP_NOSIZE = 0x0001
+SWP_NOMOVE = 0x0002
+SW_SHOWNA = 8
 SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
 SWP_FRAMECHANGED = 0x0020
@@ -98,7 +104,7 @@ class Win32:
             return
         from ctypes import wintypes
 
-        u = ctypes.windll.user32
+        u = ctypes.WinDLL("user32", use_last_error=True)  # GetLastError fiável (ctypes.get_last_error)
         H = ctypes.c_void_p
         u.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
         u.FindWindowW.restype = H
@@ -128,6 +134,18 @@ class Win32:
         u.GetClassNameW.argtypes = [H, wintypes.LPWSTR, ctypes.c_int]
         u.UpdateWindow.argtypes = [H]
         u.GetAsyncKeyState.restype = ctypes.c_short
+        u.GetAncestor.argtypes = [H, wintypes.UINT]
+        u.GetAncestor.restype = H
+        u.ClientToScreen.argtypes = [H, ctypes.POINTER(wintypes.POINT)]
+        u.ScreenToClient.argtypes = [H, ctypes.POINTER(wintypes.POINT)]
+        u.IsIconic.argtypes = [H]
+        u.IsIconic.restype = wintypes.BOOL
+        u.IsWindowEnabled.argtypes = [H]
+        u.MoveWindow.argtypes = [H, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.BOOL]
+        u.MoveWindow.restype = wintypes.BOOL
+        u.GetForegroundWindow.restype = H
+        u.GetWindow.argtypes = [H, wintypes.UINT]
+        u.GetWindow.restype = H
         self._enum_t = ctypes.WINFUNCTYPE(wintypes.BOOL, H, wintypes.LPARAM)
         u.EnumWindows.argtypes = [self._enum_t, wintypes.LPARAM]
         get = getattr(u, "GetWindowLongPtrW", None) or u.GetWindowLongW
@@ -224,42 +242,183 @@ class Win32:
         if self.ok and hwnd:
             self._set(hwnd, GWL_STYLE, self._get(hwnd, GWL_STYLE) | WS_CLIPCHILDREN)
 
-    # -- incorporação ----------------------------------------------------------------
-    def embed(self, child: int, parent: int, w: int, h: int, x: int = 0, y: int = 0) -> bool:
-        """Torna `child` uma janela filha de `parent`, sem moldura, em (x, y) com w x h.
+    # -- erros e diagnóstico -------------------------------------------------------
+    @staticmethod
+    def err() -> int:
+        """Último erro Win32 da thread (só fiável com WinDLL(use_last_error=True))."""
+        return ctypes.get_last_error() if IS_WIN else 0
 
-        Ordem recomendada pela Microsoft (SetParent, observações): o estilo WS_CHILD é posto ANTES do SetParent e o
-        WS_POPUP retirado; na v0.2.0 o SetParent corria primeiro e a janela ficava num estado misto (popup com pai).
-        Cada passo vai para o apkit.log."""
+    @staticmethod
+    def err_text(code: int) -> str:
+        if not IS_WIN or not code:
+            return str(code)
+        try:
+            return "%d (%s)" % (code, ctypes.FormatError(code).strip())
+        except Exception:
+            return str(code)
+
+    def snapshot(self, hwnd: int) -> str:
+        """Estado de uma janela numa linha (para o registo/diagnóstico)."""
+        if not self.ok or not hwnd:
+            return "hwnd=0"
+        if not self.is_window(hwnd):
+            return "hwnd=%#x (já não existe)" % hwnd
+        st, ex = self.styles(hwnd)
+        l, t, r, b = self.window_rect(hwnd)
+        return "hwnd=%#x pai=%#x dono=%#x estilo=%#010x ex=%#010x visível=%s ret=(%d,%d,%d,%d) %s" % (
+            hwnd, self.parent_of(hwnd), self.owner_of(hwnd), st, ex, bool(self.u.IsWindowVisible(hwnd)), l, t, r, b,
+            self.dpi_info(hwnd))
+
+    # -- geometria no ecrã ---------------------------------------------------------
+    def root_of(self, hwnd: int) -> int:
+        """A janela de topo (GA_ROOT) que contém `hwnd`: o HWND do Tk (winfo_id) é um filho do «wrapper» real."""
+        return int(self.u.GetAncestor(hwnd, 2) or 0) if self.ok and hwnd else 0
+
+    def owner_of(self, hwnd: int) -> int:
+        return int(self.u.GetWindow(hwnd, 4) or 0) if self.ok and hwnd and hasattr(self.u, "GetWindow") else 0
+
+    def client_origin(self, hwnd: int) -> tuple[int, int]:
+        """Canto superior esquerdo da área cliente de `hwnd` em coordenadas de ecrã (píxeis físicos)."""
+        from ctypes import wintypes
+
+        pt = wintypes.POINT(0, 0)
+        if self.ok and hwnd and self.u.ClientToScreen(hwnd, ctypes.byref(pt)):
+            return pt.x, pt.y
+        return 0, 0
+
+    def screen_to_client(self, hwnd: int, x: int, y: int) -> tuple[int, int]:
+        from ctypes import wintypes
+
+        pt = wintypes.POINT(int(x), int(y))
+        if self.ok and hwnd and self.u.ScreenToClient(hwnd, ctypes.byref(pt)):
+            return pt.x, pt.y
+        return x, y
+
+    def is_iconic(self, hwnd: int) -> bool:
+        return bool(self.ok and hwnd and self.u.IsIconic(hwnd))
+
+    def is_visible(self, hwnd: int) -> bool:
+        return bool(self.ok and hwnd and self.u.IsWindowVisible(hwnd))
+
+    # -- método 1/2: SetParent -------------------------------------------------------
+    def to_child(self, child: int, parent: int, x: int, y: int, w: int, h: int, top: bool = False) -> tuple[bool, str]:
+        """Torna `child` filha de `parent`: estilo WS_CHILD ANTES do SetParent (recomendação da Microsoft),
+        SetParent, verificação do pai e SetWindowPos. Devolve (ok, motivo). Todos os erros Win32 reais vão no motivo."""
         if not self.ok:
-            return False
+            return False, "sem Win32"
         st0, ex0 = self.styles(child)
-        log.info("embed: hwnd=%#x pai=%#x estilo=%#010x ex=%#010x | filha: %s | pai: %s", child, parent, st0, ex0,
-                 self.dpi_info(child), self.dpi_info(parent))
         self.add_clipchildren(parent)
+        ctypes.set_last_error(0)
         self._set(child, GWL_STYLE, child_style(st0))
+        e1 = self.err()
         self._set(child, GWL_EXSTYLE, child_exstyle(ex0))
-        ctypes.windll.kernel32.SetLastError(0)
+        ctypes.set_last_error(0)
         prev = self.u.SetParent(child, parent)
-        err = ctypes.windll.kernel32.GetLastError()
+        e2 = self.err()
         got = self.parent_of(child)
-        log.info("embed: SetParent devolveu %#x (erro %s); GetParent=%#x (esperado %#x)", int(prev or 0), err, got, parent)
+        log.info("SetParent(%#x -> %#x): devolveu %#x, erro %s; GetParent=%#x; SetWindowLong erro %s", child, parent,
+                 int(prev or 0), self.err_text(e2), got, self.err_text(e1))
         if got != parent:
-            self.last_error = "SetParent falhou (erro %s)" % err
-            self._set(child, GWL_STYLE, st0)  # devolve a janela ao estado original
-            self._set(child, GWL_EXSTYLE, ex0)
-            return False
-        ok = bool(self.u.SetWindowPos(child, None, x, y, max(w, 1), max(h, 1),
-                                      SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW))
+            return False, "SetParent não ficou (GetParent=%#x, erro %s)" % (got, self.err_text(e2))
+        flags = SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW | (0 if top else SWP_NOZORDER)
+        ctypes.set_last_error(0)
+        ok = bool(self.u.SetWindowPos(child, HWND_TOP if top else None, x, y, max(w, 1), max(h, 1), flags))
+        e3 = self.err()
+        if not ok:
+            log.warning("SetWindowPos falhou (erro %s); a tentar MoveWindow", self.err_text(e3))
+            ctypes.set_last_error(0)
+            ok = bool(self.u.MoveWindow(child, x, y, max(w, 1), max(h, 1), True))
+            e3 = self.err()
+            self.u.ShowWindow(child, SW_SHOWNA)
+            if not ok:
+                return False, "SetWindowPos/MoveWindow recusado (erro %s)" % self.err_text(e3)
         self.u.UpdateWindow(child)
-        st1, ex1 = self.styles(child)
-        log.info("embed: SetWindowPos(%d,%d %dx%d)=%s; estilo agora=%#010x ex=%#010x", x, y, w, h, ok, st1, ex1)
-        return ok and bool(st1 & WS_CHILD)
+        return True, ""
 
-    def resize(self, child: int, w: int, h: int, x: int = 0, y: int = 0) -> bool:
+    def child_ok(self, child: int, parent: int, w: int, h: int) -> tuple[bool, str]:
+        """O scrcpy/SDL pode repor o estilo depois: confirma que a janela AINDA é filha do `parent`, visível e com o tamanho."""
+        if not self.is_window(child):
+            return False, "a janela desapareceu"
+        st, _ = self.styles(child)
+        gp = self.parent_of(child)
+        if gp != parent:
+            return False, "o pai mudou para %#x" % gp
+        if not (st & WS_CHILD):
+            return False, "o estilo WS_CHILD foi retirado (estilo=%#010x)" % st
+        if not self.is_visible(child):
+            return False, "a janela ficou invisível"
+        return True, ""
+
+    def embed(self, child: int, parent: int, w: int, h: int, x: int = 0, y: int = 0) -> bool:
+        """Compatibilidade: SetParent para um frame. Regista o motivo em `last_error`."""
+        ok, why = self.to_child(child, parent, x, y, w, h)
+        self.last_error = why
+        return ok
+
+    def move(self, child: int, x: int, y: int, w: int, h: int, top: bool = False) -> bool:
         if not self.ok or not child:
             return False
-        return bool(self.u.SetWindowPos(child, None, x, y, max(w, 1), max(h, 1), SWP_NOZORDER | SWP_NOACTIVATE))
+        flags = SWP_NOACTIVATE | (0 if top else SWP_NOZORDER)
+        return bool(self.u.SetWindowPos(child, HWND_TOP if top else None, x, y, max(w, 1), max(h, 1), flags))
+
+    def resize(self, child: int, w: int, h: int, x: int = 0, y: int = 0) -> bool:
+        return self.move(child, x, y, w, h)
+
+    def restore(self, child: int, st0: int, ex0: int) -> None:
+        """Devolve a janela ao estado de janela de topo original (depois de um método ter falhado)."""
+        if self.ok and child and self.is_window(child):
+            self.u.ShowWindow(child, SW_HIDE)
+            self._set(child, GWL_STYLE, st0)
+            self._set(child, GWL_EXSTYLE, ex0)
+            ctypes.set_last_error(0)
+            self.u.SetParent(child, None)
+            self._set(child, GWLP_HWNDPARENT, 0)
+            self.u.SetWindowPos(child, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+
+    # -- método 3: sobreposição (sem SetParent) ---------------------------------------
+    def to_overlay(self, child: int, owner: int, x: int, y: int, w: int, h: int) -> tuple[bool, str]:
+        """A janela do scrcpy continua a ser uma janela de topo, mas sem moldura, sem botão na barra de tarefas, com o
+        APKit como DONO (fica sempre por cima dele, esconde-se ao minimizar) e posta exactamente em (x, y, w, h) do ecrã."""
+        if not self.ok:
+            return False, "sem Win32"
+        st0, ex0 = self.styles(child)
+        bad = WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CHILD
+        self.u.ShowWindow(child, SW_HIDE)
+        ctypes.set_last_error(0)
+        self._set(child, GWL_STYLE, ((st0 & ~bad) | WS_POPUP) & 0xFFFFFFFF)
+        self._set(child, GWL_EXSTYLE, (((ex0 & ~(WS_EX_APPWINDOW | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_DLGMODALFRAME
+                                                 | WS_EX_STATICEDGE)) | WS_EX_TOOLWINDOW) & 0xFFFFFFFF))
+        ctypes.set_last_error(0)
+        self._set(child, GWLP_HWNDPARENT, owner)  # GWLP_HWNDPARENT numa janela de topo = definir o DONO
+        e = self.err()
+        got = self.owner_of(child)
+        log.info("overlay: dono pretendido %#x, actual %#x (erro %s)", owner, got, self.err_text(e))
+        ctypes.set_last_error(0)
+        ok = bool(self.u.SetWindowPos(child, HWND_TOP, x, y, max(w, 1), max(h, 1),
+                                      SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW))
+        e2 = self.err()
+        if not ok:
+            return False, "SetWindowPos recusado (erro %s)" % self.err_text(e2)
+        self.u.ShowWindow(child, SW_SHOWNA)
+        if got != owner:
+            log.warning("overlay: o dono não ficou definido; a janela segue o APKit mas pode ficar atrás dele")
+        return True, ""
+
+    def overlay_ok(self, child: int) -> tuple[bool, str]:
+        if not self.is_window(child):
+            return False, "a janela desapareceu"
+        st, _ = self.styles(child)
+        if st & (WS_CAPTION | WS_THICKFRAME):
+            return False, "a moldura voltou (estilo=%#010x)" % st
+        return True, ""
+
+    def show(self, child: int, visible: bool) -> None:
+        if self.ok and child and self.is_window(child):
+            self.u.ShowWindow(child, SW_SHOWNA if visible else SW_HIDE)
+
+    def set_owner(self, child: int, owner: int) -> None:
+        if self.ok and child:
+            self._set(child, GWLP_HWNDPARENT, owner)
 
     def release(self, child: int) -> None:
         """Devolve a janela ao ambiente de trabalho (antes de fechar o anfitrião)."""

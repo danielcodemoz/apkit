@@ -154,6 +154,7 @@ class MirrorMixin:
         if self._thumb is not None:
             self.thumb_lbl.configure(image=self._thumb)
         self.bind("<Configure>", self._on_root_configure, add="+")
+        self.bind("<Configure>", self.on_root_moved, add="+")
 
     def _on_root_configure(self, e):
         if e.widget is not self or not hasattr(self, "mcol"):
@@ -321,13 +322,24 @@ class MirrorMixin:
                 if s.aspect_changed:
                     s.aspect_changed = False
                     self.layout_mirror()
+                if s.state == "embedded":
+                    if s.method == "capture":
+                        self.draw_capture(s)
+                    else:
+                        s.sync(self.overlay_visible())
                 self.poll_input()
         except Exception:
             log.exception("mirror_loop")
         if self.msession is not None and not self._stop.is_set():
             stt = self.msession.state
             # a procurar a janela do scrcpy: depressa (a janela aparece de relance antes de ser incorporada)
-            delay = 40 if (stt == "starting" and self.embedded_mode()) else (110 if stt == "embedded" else 300)
+            if stt == "starting" and self.embedded_mode():
+                delay = 40
+            elif stt == "embedded":
+                # sobreposição / SetParent na janela principal: segue a coluna com 30 fps; capturas: 15 fps
+                delay = 33 if self.msession.method in ("overlay", "setparent_root") else (66 if self.msession.method == "capture" else 110)
+            else:
+                delay = 300
             self._loop_job = self.after(delay, self.mirror_loop)
 
     def mirror_tick(self):
@@ -357,6 +369,8 @@ class MirrorMixin:
 
     def device_wh(self) -> tuple[int, int]:
         sess = self.msession
+        if sess and sess.method == "capture" and sess.capture and sess.capture.size[0] > 0:
+            return sess.capture.size
         if sess and sess.state == "embedded" and sess.aspect[0] > 0:
             return sess.aspect  # a proporção que o scrcpy está mesmo a usar (já inclui a rotação)
         wh = self.dev_info.get("wh") or (1080, 2400)
@@ -364,6 +378,70 @@ class MirrorMixin:
         if self.orient in (1, 3):
             w, h = h, w
         return int(w), int(h)
+
+    def overlay_visible(self) -> bool:
+        """O ecrã (janela do scrcpy seguida sobre a coluna) deve estar à vista? Não quando o APKit está minimizado, a coluna
+        está escondida ou há um diálogo aberto (a janela do scrcpy ficaria por cima dele)."""
+        try:
+            if self.state() == "iconic" or not self.winfo_viewable() or not self.host.winfo_viewable():
+                return False
+            fs = self._fs_win[0] if self._fs_win else None
+            for w in self.winfo_children():
+                if isinstance(w, tk.Toplevel) and w is not fs and w.winfo_viewable() and not w.overrideredirect():
+                    return False
+        except tk.TclError:
+            return False
+        return True
+
+    def on_root_moved(self, e=None):
+        """O APKit mexeu-se/redimensionou-se: a janela seguida acompanha já (sem esperar pelo ciclo)."""
+        if e is not None and e.widget is not self:
+            return
+        s = self.msession
+        if s and s.state == "embedded" and s.method in ("overlay", "setparent_root"):
+            s.sync(self.overlay_visible())
+
+    # -- método de emergência: capturas do adb num canvas ---------------------------------
+    def draw_capture(self, s):
+        cap = s.capture
+        if cap is None:
+            return
+        if not hasattr(self, "cap_canvas") or not self.cap_canvas.winfo_exists():
+            self.cap_canvas = tk.Canvas(self.host, bg="black", highlightthickness=0, cursor="hand2")
+            self.cap_canvas.place(x=0, y=0, relwidth=1, relheight=1)
+            self.cap_canvas.bind("<ButtonPress-1>", self._cap_down)
+            self.cap_canvas.bind("<ButtonRelease-1>", self._cap_up)
+            self._cap_img = None
+        cap.target = (max(self.host.winfo_width(), 8), max(self.host.winfo_height(), 8))
+        img = cap.take()
+        if img is not None:
+            from PIL import ImageTk
+
+            self._cap_img = ImageTk.PhotoImage(img)
+            self.cap_canvas.delete("all")
+            self.cap_canvas.create_image(0, 0, image=self._cap_img, anchor="nw")
+        if cap.error and cap.frames == 0:
+            self.cap_canvas.delete("txt")
+            self.cap_canvas.create_text(10, 10, anchor="nw", fill="#ffb347", width=max(self.host.winfo_width() - 20, 60),
+                                        text=T("mir.cap_error", err=cap.error[-120:]), tags="txt")
+
+    def _cap_down(self, e):
+        self._cap_p0 = (e.x, e.y, time.time())
+
+    def _cap_up(self, e):
+        p0 = getattr(self, "_cap_p0", None)
+        s = self.msession
+        if not p0 or not s or not s.capture or not self.device_ready:
+            return
+        w, h = max(self.host.winfo_width(), 1), max(self.host.winfo_height(), 1)
+        dw, dh = self.device_wh()
+        a = parsers.device_point(p0[0], p0[1], w, h, dw, dh)
+        b = parsers.device_point(e.x, e.y, w, h, dw, dh)
+        if abs(e.x - p0[0]) + abs(e.y - p0[1]) < 8:
+            self.bg(lambda: self.adb.tap(*a), None)
+        else:
+            ms = int(max(120, min(900, (time.time() - p0[2]) * 1000)))
+            self.bg(lambda: self.adb.swipe(a[0], a[1], b[0], b[1], ms), None)
 
     def layout_mirror(self):
         """(Só modo incorporado) mantém a proporção do telemóvel dentro da coluna."""
@@ -512,7 +590,7 @@ class MirrorMixin:
         """Janela do scrcpy incorporada: o clique chega à janela de outro processo, não ao Tk. Aqui (a ~9 Hz, só chamadas
         baratas ao Win32) dá-se o foco do teclado ao ecrã quando se carrega nele e abre-se o menu do APKit no botão direito."""
         s = self.msession
-        if not (s and s.state == "embedded" and s.win.ok):
+        if not (s and s.state == "embedded" and s.win.ok and s.hwnd):
             self._rc_prev = False
             return
         w = s.win

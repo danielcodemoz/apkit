@@ -36,6 +36,7 @@ SETTING_DEFAULTS: dict = {
     "win_geometry": "",
     "win_zoomed": True,
     "schema": 4,                  # 4 = v0.2.2 (ecrã incorporado por omissão)
+    "mirror_embed_method": "auto",  # auto | setparent | setparent_root | overlay | capture (o 1.º a tentar; os outros são recuo)
     "mirror_mode": "embedded",    # embedded (o ecrã dentro da coluna do APKit) | window (janela própria do scrcpy)
     "experimental": False,        # mostra as funções experimentais (macros, cópia de dados, rede/idioma por app, inspecção…)
     "tools_prefer": "system",     # system (PATH/WinGet primeiro, como na v0.1) | bundled
@@ -65,6 +66,7 @@ CHOICES = {
     "window_state": ("maximized", "normal", "remember"),
     "right_click": ("menu", "back"),
     "mirror_mode": ("window", "embedded"),
+    "mirror_embed_method": ("auto", "setparent", "setparent_root", "overlay", "capture"),
     "tools_prefer": ("system", "bundled"),
     "record_method": ("auto", "screenrecord", "scrcpy"),
     "log_level": ("crash", "error", "warn", "info"),
@@ -84,6 +86,7 @@ class Config:
     win_zoomed: bool = True
     schema: int = 4
     mirror_mode: str = "embedded"
+    mirror_embed_method: str = "auto"
     experimental: bool = False
     tools_prefer: str = "system"
     mirror_visible: bool = True
