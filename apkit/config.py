@@ -35,8 +35,12 @@ SETTING_DEFAULTS: dict = {
     "window_state": "maximized",  # maximized | normal | remember
     "win_geometry": "",
     "win_zoomed": True,
+    "schema": 3,                  # 3 = v0.2.1 (espelho em janela própria por omissão)
+    "mirror_mode": "window",      # window (scrcpy na sua janela, como na v0.1) | embedded (experimental)
+    "experimental": False,        # mostra as funções experimentais (macros, cópia de dados, rede/idioma por app, inspecção…)
+    "tools_prefer": "system",     # system (PATH/WinGet primeiro, como na v0.1) | bundled
     "mirror_visible": True,
-    "mirror_auto_open": True,
+    "mirror_auto_open": False,
     "mirror_max_size": 1024,
     "mirror_bitrate": "8M",
     "mirror_awake": True,
@@ -59,6 +63,8 @@ CHOICES = {
     "lang": ("pt", "en"),
     "window_state": ("maximized", "normal", "remember"),
     "right_click": ("menu", "back"),
+    "mirror_mode": ("window", "embedded"),
+    "tools_prefer": ("system", "bundled"),
     "record_method": ("auto", "screenrecord", "scrcpy"),
     "log_level": ("crash", "error", "warn", "info"),
     "mirror_bitrate": ("2M", "4M", "8M", "16M"),
@@ -75,8 +81,12 @@ class Config:
     window_state: str = "maximized"
     win_geometry: str = ""
     win_zoomed: bool = True
+    schema: int = 3
+    mirror_mode: str = "window"
+    experimental: bool = False
+    tools_prefer: str = "system"
     mirror_visible: bool = True
-    mirror_auto_open: bool = True
+    mirror_auto_open: bool = False
     mirror_max_size: int = 1024
     mirror_bitrate: str = "8M"
     mirror_awake: bool = True
@@ -146,6 +156,10 @@ class Config:
         if c.theme != "system" and c.theme not in _theme_names():
             c.theme = "dark"
         c.log_max_lines = max(500, min(c.log_max_lines, 50000))
+        if int(d.get("schema", 1) or 1) < 3:  # definições da v0.2.0: volta ao caminho seguro do espelho
+            c.mirror_mode, c.mirror_auto_open, c.mirror_visible, c.experimental = "window", False, True, False
+            c.right_click = "menu"
+        c.schema = 3
         apps = []
         for a in d.get("apps", []):
             if isinstance(a, dict) and a.get("package"):
