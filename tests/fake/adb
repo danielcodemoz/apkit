@@ -272,6 +272,13 @@ def main(argv):
         return 0
     if cmd == "exec-out":
         line = " ".join(args[1:])
+        if line.strip() == "screencap":  # imagem crua: cabeçalho de 16 bytes + RGBA (cor que muda por captura)
+            import struct
+            w, h = 90, 200
+            n = int(time.time() * 10) % 256
+            sys.stdout.buffer.write(struct.pack("<IIII", w, h, 1, 0) + bytes([n, 120, 200, 255]) * (w * h))
+            sys.stdout.flush()
+            return 0
         if "run-as" in line and "tar" in line:
             sys.stdout.buffer.write(b"FAKE-TAR-DATA" + b"0" * 2048)
             sys.stdout.flush()

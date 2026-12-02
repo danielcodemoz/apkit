@@ -111,6 +111,8 @@ class SettingsMixin:
         grid = ctk.CTkFrame(b, fg_color="transparent")
         grid.pack(fill="x")
         names = th.THEME_NAMES
+        self._tiles: dict = {}
+        self._swatches: dict = {}
         cols = 4
         for i, name in enumerate(names):
             grid.columnconfigure(i % cols, weight=1, uniform="t")
@@ -127,8 +129,20 @@ class SettingsMixin:
                                text_color="#FFFFFF", border_width=3 if sel else 0, border_color=th.TEXT, font=F(13, "bold"),
                                command=lambda n=name: self.choose_accent(n))
             sw.pack(side="left", padx=4)
+            self._swatches[name] = sw
             tip(sw, T("acc." + name))
-        label(ar, T("set.accent_note", theme=self.theme_label(self.cfg.theme)), 11, color=th.FAINT).pack(side="left", padx=12)
+        self._accent_note = label(b, T("set.accent_note", theme=self.theme_label(self.cfg.theme)), 12, color=th.FAINT,
+                                  wraplength=420, justify="left")
+        self._accent_note.pack(anchor="w", pady=(6, 0))
+
+        def fit_note(e, lb=self._accent_note):
+            try:
+                lb.configure(wraplength=max(int(e.width / self.tk_scale()) - 8, 120))
+            except tk.TclError:
+                pass
+
+        b.bind("<Configure>", fit_note, add="+")
+        self.on_theme(self.settings_retheme)
         lg = ctk.CTkFrame(b, fg_color="transparent")
         lg.pack(fill="x", pady=(12, 0))
         label(lg, T("set.language"), 13).pack(side="left", padx=(0, 12))
@@ -162,12 +176,54 @@ class SettingsMixin:
         cv.bind("<Configure>", paint)
         row = ctk.CTkFrame(inner, fg_color="transparent")
         row.pack(fill="x", padx=10, pady=(0, 8))
-        label(row, self.theme_label(name), 13, "bold" if sel else "normal").pack(side="left")
+        nl = label(row, self.theme_label(name), 13, "bold" if sel else "normal")
+        nl.pack(side="left")
+        nl.configure(justify="left")
+
+        def fit_name(e, nl=nl):  # só quebra a linha quando o mosaico é estreito (nada cortado)
+            try:
+                nl.configure(wraplength=max(int(e.width / self.tk_scale()) - 30, 60))
+            except tk.TclError:
+                pass
+
+        row.bind("<Configure>", fit_name, add="+")
+        chk = ctk.CTkLabel(row, text="", image=icons.icon("check", "accent", 16))
         if sel:
-            ctk.CTkLabel(row, text="", image=icons.icon("check", "accent", 16)).pack(side="right")
+            chk.pack(side="right")
+        self._tiles[name] = dict(outer=outer, inner=inner, name=nl, check=chk, paint=paint, cv=cv)
         for w in (outer, inner, cv, row) + tuple(row.winfo_children()):
             w.bind("<Button-1>", lambda e, n=name: self.choose_theme(n))
         return outer
+
+    def settings_retheme(self):
+        """Tema/acento novo: marca o mosaico escolhido e a cor escolhida, e repinta as pré-visualizações (no mesmo sítio)."""
+        cur = self.cfg.theme
+        for name, t in getattr(self, "_tiles", {}).items():
+            try:
+                sel = name == cur
+                t["outer"].configure(fg_color=th.accent() if sel else th.BORDER)
+                t["inner"].pack_configure(padx=2 if sel else 1, pady=2 if sel else 1)
+                t["name"].configure(font=F(13, "bold" if sel else "normal"))
+                if sel:
+                    t["check"].pack(side="right")
+                else:
+                    t["check"].pack_forget()
+                t["cv"].configure(bg=th.pick(th.SURFACE))
+                t["paint"]()
+            except tk.TclError:
+                pass
+        try:
+            self._accent_note.configure(text=T("set.accent_note", theme=self.theme_label(cur)))
+        except (AttributeError, tk.TclError):
+            pass
+        acc = th.accent_name()
+        for name, sw in getattr(self, "_swatches", {}).items():
+            try:
+                sel = name == acc
+                sw.configure(text="✓" if sel else "", border_width=3 if sel else 0, fg_color=th.accent_swatch(name),
+                             hover_color=th.accent_swatch(name))
+            except tk.TclError:
+                pass
 
     def _draw_preview(self, cv: tk.Canvas, c: dict, x0: int, x1: int):
         """Mini janela com as cores do tema (barra de abas, cartão, botão do acento, linhas de registo)."""
@@ -193,15 +249,13 @@ class SettingsMixin:
             return
         self.cfg.theme = name
         self.save_cfg()
-        th.apply(name, self.cfg.accent_for(name))
-        self.rebuild_ui("settings")
+        self.retheme(name, self.cfg.accent_for(name))
         self.toast(T("msg.theme_applied", name=self.theme_label(name)), "ok", 3)
 
     def choose_accent(self, acc: str):
         self.cfg.set_accent(self.cfg.theme, acc)
         self.save_cfg()
-        th.apply(self.cfg.theme, acc)
-        self.rebuild_ui("settings")
+        self.retheme(self.cfg.theme, acc)
 
     def choose_lang(self, value: str):
         lang = "pt" if value == "Português" else "en"
@@ -258,6 +312,14 @@ class SettingsMixin:
         mv = tk.StringVar(value=dict(modes)[self.cfg.mirror_mode])
         self._row(b, T("set.mode"), lambda p: option(p, [t for _, t in modes], mv, width=210, command=self.choose_mirror_mode))
         label(b, T("set.mode_hint"), 11, color=th.FAINT, wraplength=360, justify="left").pack(anchor="w", pady=(0, 4))
+        if self.cfg.mirror_mode == "embedded":
+            em = [("auto", T("set.embed_auto")), ("setparent", T("set.embed_setparent")), ("setparent_root", T("set.embed_root")),
+                  ("overlay", T("set.embed_overlay")), ("capture", T("set.embed_capture"))]
+            ev = tk.StringVar(value=dict(em).get(self.cfg.mirror_embed_method, em[0][1]))
+            self._row(b, T("set.embed_method"), lambda p: option(p, [t for _, t in em], ev, width=210,
+                                                                command=lambda v: (self.set_val("mirror_embed_method", next(k for k, t in em if t == v)),
+                                                                                   self.toast(T("set.embed_applied"), "info", 5))))
+            label(b, T("set.embed_hint"), 11, color=th.FAINT, wraplength=360, justify="left").pack(anchor="w", pady=(0, 4))
         auto = tk.BooleanVar(value=self.cfg.mirror_auto_open)
         self._row(b, T("set.auto_open"), lambda p: switch(p, "", auto, command=lambda: self.set_val("mirror_auto_open", auto.get()), width=44))
         sizes = [(v, T(l) if l.startswith("set.") else l) for v, l in SIZES]
@@ -291,11 +353,11 @@ class SettingsMixin:
         self.storage_e.pack(side="left", fill="x", expand=True)
         self.storage_e.insert(0, str(paths.storage_root()))
         btn(r, "", self.pick_storage, "tool", "folder", height=34).pack(side="left", padx=(6, 0))
-        r2 = ctk.CTkFrame(b, fg_color="transparent")
+        r2 = Flow(b)
         r2.pack(fill="x", pady=(8, 0))
-        btn(r2, T("set.storage_save"), self.save_storage, "secondary", "check", height=32, size=12).pack(side="left")
-        btn(r2, T("set.storage_default"), lambda: self.apply_storage(""), "ghost", "undo", height=32, size=12).pack(side="left", padx=6)
-        btn(r2, T("btn.open_folder"), lambda: self.open_folder(paths.storage_root()), "ghost", "folder", height=32, size=12).pack(side="left")
+        r2.add(btn(r2, T("set.storage_save"), self.save_storage, "secondary", "check", height=32, size=12))
+        r2.add(btn(r2, T("set.storage_default"), lambda: self.apply_storage(""), "ghost", "undo", height=32, size=12))
+        r2.add(btn(r2, T("btn.open_folder"), lambda: self.open_folder(paths.storage_root()), "ghost", "folder", height=32, size=12))
 
     def choose_mirror_mode(self, value: str):
         mode = "embedded" if value == T("set.mode_embedded") else "window"
@@ -406,10 +468,18 @@ class SettingsMixin:
         self.toast(T("msg.reset_done"), "ok", 4)
 
     # ------------------------------------------------------------------ diagnóstico
+    def embed_diag_text(self) -> str:
+        s = self.msession
+        if s is not None:
+            self.last_embed_diag = s.diagnostics()
+        return getattr(self, "last_embed_diag", "") or "(ainda não houve ecrã incorporado nesta sessão)"
+
     def export_diagnostic(self):
         self.toast(T("diag.working"), "info", 20)
         extra = {"Janela": "%dx%d" % (self.winfo_width(), self.winfo_height()), "Escala Tk": "%.2f" % float(self.tk.call("tk", "scaling")),
                  "Modo do ecrã": self.cfg.mirror_mode,
+                 "Incorporação (método configurado)": self.cfg.mirror_embed_method,
+                 "@incorporacao.txt": self.embed_diag_text(),
                  "Telemóvel": "%s" % (self.dev_info or "(nenhum)")}
 
         def done(p):

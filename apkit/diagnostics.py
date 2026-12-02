@@ -40,7 +40,10 @@ def collect(adb, extra: dict | None = None) -> dict[str, str]:
         "Ambiente: " + ", ".join("%s=%s" % (k, os.environ[k]) for k in sorted(os.environ) if k.startswith("APKIT_")),
     ]
     for k, v in (extra or {}).items():
-        sysinfo.append("%s: %s" % (k, v))
+        if k.startswith("@"):  # ficheiro próprio dentro do ZIP
+            out[k[1:]] = str(v)
+        else:
+            sysinfo.append("%s: %s" % (k, v))
     out["sistema.txt"] = "\n".join(sysinfo)
     out["ferramentas.txt"] = "\n".join([
         "Preferência: " + tools.PREFER,

@@ -1,5 +1,82 @@
 # Changelog
 
+## [0.2.3] - 2026-12-02
+
+Resposta ao teste da v0.2.2 no portátil Windows com o OPPO A40 real (o ecrã abria numa janela separada; o ecrã inicial
+demorava; botões e pastas pequenos; faltavam exemplos no Terminal e nas Macros; a troca de tema era lenta).
+**Nenhuma função foi removida ou escondida.**
+
+### 1. O ecrã dentro do APKit — agora com 4 métodos, sem depender de um só
+- Em vez de uma única técnica, o APKit tenta **por ordem** (o escolhido nas Definições vai primeiro, os outros ficam de recuo):
+  1. **SetParent no frame** da coluna (a técnica da v0.2.2, agora com tipos ctypes correctos — `HWND` como `c_void_p`,
+     `SetWindowLongPtrW` — com `use_last_error` para ler o **erro real do Windows**, e com os estilos certos: tira
+     `WS_POPUP/WS_CAPTION/WS_THICKFRAME`, põe `WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS` **antes** do `SetParent`).
+  2. **SetParent na janela principal** (`GetAncestor(GA_ROOT)`) com as coordenadas da coluna, para o caso de o frame do Tk
+     não aceitar filhos de outro processo.
+  3. **Sobreposição seguida**: a janela do scrcpy fica **sem moldura, sem botão na barra de tarefas**, com o APKit como
+     *dono* (`GWLP_HWNDPARENT`), posicionada **exactamente** sobre a coluna (30 vezes por segundo e a cada `<Configure>`), e
+     segue mover/redimensionar/minimizar/focar; esconde-se atrás de diálogos e quando outra página está aberta. Parece
+     incorporada e não cobre outras apps.
+  4. **Captura de imagens** (`adb exec-out screencap`, poucas imagens por segundo) desenhada num canvas da própria coluna,
+     com cliques/deslizes enviados por `adb input` — último recurso, mas **o ecrã aparece sempre dentro da coluna**.
+- Cada método é **verificado durante ~1 s** e vigiado depois (se o SDL repõe o estilo da janela, passa-se ao seguinte).
+- O aviso «não consegui incorporar» só aparece se **os 4 métodos falharem**; e diz porquê.
+- **Diagnóstico**: o ZIP inclui `incorporacao.txt` com o método usado, as tentativas e os **códigos de erro do Windows**
+  (`GetLastError` + texto), o estado da janela (estilos, pai, dono, DPI) e a razão de cada recuo. Definições → Ecrã tem a
+  nova opção **Método de incorporação** (Automático / SetParent / SetParent na janela principal / Sobreposição / Captura).
+- Testes: Linux (cadeia completa com um Win32 simulado: ordem, método forçado, SDL a desfazer o estilo, tudo recusado →
+  captura) e **Windows no CI com a janela SDL3 real** da `SDL3.dll` do scrcpy 5.0.1, para cada método e para o caso em que a
+  janela repõe o estilo (cai para a sobreposição, posicionada ao pixel e a seguir o APKit).
+
+### 2. Coluna do ecrã bem aproveitada
+- **Telemóvel a ocupar a altura da coluna** (proporção mantida, centrado), com os controlos logo por baixo. O cartão de estado
+  grande saiu: o estado vive no próprio telemóvel.
+- **Estado vazio útil** quando fechado: ícone, título, explicação, botão grande **«Abrir ecrã»** (ou «Tentar de novo» +
+  Diagnóstico se falhou) e 3 dicas. Abre sozinho quando o telemóvel liga (Definições; ligado por omissão).
+- Botão **«Fechar ecrã»** no cabeçalho enquanto está aberto. Redimensionar a janela recalcula o ecrã uma só vez por ciclo.
+
+### 3. Arranque rápido e ecrã inicial centrado
+- O ecrã inicial **abre no centro do monitor onde está o rato** (Win32 `MonitorFromPoint`, ppp desse monitor, posição verificada
+  e corrigida com `SetWindowPos`) e escala com o ecrã.
+- Fica visível **só o mínimo (1 s)** e sai logo que a primeira página está pronta; as outras páginas constroem-se depois, **com a
+  janela já aberta e só quando o utilizador está parado**. A animação continua durante a construção.
+- Medido (Xvfb + adb falso, 3 corridas): ecrã inicial visível **4,06 s → 1,52 s**; arranque total
+  **4,43 s → 1,85 s** (`tools/measure_startup.py`).
+
+### 4. Botões de controlo, dicas e Ficheiros legíveis
+- Botões do ecrã: **40 px de altura, ícones de 22 px**, 14 botões em 2 filas de 7 (novo: «Definições rápidas»).
+- **Dicas (tooltips) a 14 px em negrito**, com folga, que aparecem mais depressa e mostram o atalho («Voltar (Ctrl+Shift+B)»).
+- **Ficheiros:** letra de **15 px**, cabeçalho de 14 px, ícones de **26 px**, linhas de **44 px**; colunas e margens escalam com
+  o Windows (125/150 %). A fila de envios mantém um estilo mais compacto (13 px).
+
+### 5. «Exemplos» no Terminal e nas Macros
+- **Terminal:** botão **Exemplos** ao lado de «Executar» com 21 comandos prontos e descrição (versão do Android, modelo, apps
+  de terceiros, bateria, espaço livre, ficheiros em Transferências, Início/Voltar, abrir um link, captura de ecrã, últimas 50
+  linhas do registo, resolução, modo avião, app aberta, parar/limpar uma app, IP do Wi-Fi…). Um clique mete o comando na linha.
+- **Macros:** botão **Exemplos** no editor com `tap`, `swipe`, `wait`, `key`, `text`, `launch`, comentários e uma **macro
+  completa**. Todos os exemplos passam no analisador de macros (teste).
+
+### 6. Troca de tema instantânea e sem artefactos
+- Antes, trocar de tema **reconstruía toda a interface** (2,4–5,1 s medidos; as Definições apareciam com blocos vazios).
+  Agora as cores dos widgets são **objectos vivos** (`theme.Col`) alterados no mesmo sítio, os ícones são repintados a partir
+  de máscaras, e só se redesenham os widgets visíveis (as outras páginas repintam-se quando se abrem). **Nada é reconstruído.**
+- Medido nos 8 temas, página Definições (Xvfb): **mediana 140 ms** (máx. 155 ms) contra 3 508 ms (2,4–5,1 s)
+  (`tools/measure_theme.py`). `tools/theme_check.py` compara pixel a pixel a interface recolorida com uma construída de raiz em
+  cada tema: **0 píxeis de cor diferentes** em 35 capturas (5 páginas × 7 temas); só restam ~500 px (0,05 %) nos
+  gráficos ao vivo da página Dispositivo, que são dados do telemóvel e não cores.
+
+### Auditoria de funções (contra o adb falso; adb sempre em threads)
+Ver o ecrã, instalar/desinstalar, abrir/parar, limpar dados/cache, Ficheiros (listar/enviar/receber), Terminal, Macros,
+capturas, gravação, Erros/registos, Definições, Diagnóstico: cada uma é exercitada de ponta a ponta nos testes
+(`tests/test_audit_*.py`, `tests/test_audit_v23.py`, `tests/test_ui_audit.py`), que também garantem que os callbacks da interface
+não geram erros e que a chamada de uma acção devolve logo (o adb corre noutra thread).
+
+### O que continua por confirmar no telemóvel/Windows real
+- **Qual dos 4 métodos** o scrcpy 5.0.1 aceita no OPPO A40 com o Windows do Daniel (o CI Windows prova que cada método
+  funciona com uma janela SDL3 real, não com o scrcpy a falar com o telemóvel). O `incorporacao.txt` do Diagnóstico diz.
+- Cliques reais do rato dentro da janela incorporada, ecrã inteiro com re-incorporação, posição/escala do ecrã inicial em
+  vários monitores, e tudo o que já constava na lista da v0.2.2 (`screenrecord` real, rede por app, macros por `getevent`, …).
+
 ## [0.2.2] - 2026-12-02
 
 Resposta ao teste da v0.2.1 num OPPO A40 / Windows com scrcpy 5.0.1. O que já funcionava (abrir/espelhar, instalar, separador

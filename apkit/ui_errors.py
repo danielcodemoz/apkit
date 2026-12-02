@@ -45,6 +45,17 @@ class ErrorsMixin:
         self.chk_vars: dict = {}
 
     # ------------------------------------------------------------------ página
+    def log_tags(self):
+        try:
+            tb = self.log_box._textbox
+            tb.tag_config("crash", foreground=th.pick(th.ERR), background=th.pick(th.CRASH_BG))
+            tb.tag_config("error", foreground=th.pick(th.ERR))
+            tb.tag_config("warn", foreground=th.pick(th.WARN))
+            tb.tag_config("info", foreground=th.pick(th.MUTED))
+            tb.tag_config("sys", foreground=th.pick(th.FAINT))
+        except (AttributeError, tk.TclError):
+            pass
+
     def build_page_errors(self, f):
         f.columnconfigure(0, weight=1)
         f.rowconfigure(2, weight=1)
@@ -89,11 +100,8 @@ class ErrorsMixin:
                                       wrap="none", corner_radius=12, activate_scrollbars=True)
         self.log_box.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
         tb = self.log_box._textbox
-        tb.tag_config("crash", foreground=th.pick(th.ERR), background=th.pick(th.CRASH_BG))
-        tb.tag_config("error", foreground=th.pick(th.ERR))
-        tb.tag_config("warn", foreground=th.pick(th.WARN))
-        tb.tag_config("info", foreground=th.pick(th.MUTED))
-        tb.tag_config("sys", foreground=th.pick(th.FAINT))
+        self.log_tags()
+        self.on_theme(self.log_tags)
         self.log_box.configure(state="disabled")
         tb.bind("<Button-3>", self.log_context)
         self.empty_lbl = label(self.log_frame, "", 14, color=th.FAINT, justify="center")

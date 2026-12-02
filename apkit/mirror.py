@@ -17,6 +17,21 @@ SIZE_CHOICES = ["720", "1024", "1280", "1920", "0"]  # 0 = tamanho original
 BITRATE_CHOICES = ["2M", "4M", "8M", "16M"]
 
 
+METHOD_NAMES = {"setparent": "SetParent no frame", "setparent_root": "SetParent na janela principal",
+                "overlay": "sobreposição seguida", "capture": "captura de imagens"}
+EMBED_METHODS = ("setparent", "setparent_root", "overlay", "capture")
+
+
+def embed_chain(pref: str = "auto") -> list[str]:
+    """Ordem pela qual os métodos são tentados. «auto» = todos pela ordem de fiabilidade; um método forçado vai primeiro
+    e os restantes seguem-se como recuo (o utilizador nunca fica sem ecrã dentro da coluna)."""
+    base = list(EMBED_METHODS)
+    if pref in base:
+        base.remove(pref)
+        base.insert(0, pref)
+    return base
+
+
 def _major(version: str) -> int:
     try:
         return int(version.split(".")[0])
@@ -25,7 +40,7 @@ def _major(version: str) -> int:
 
 
 def build_scrcpy_cmd(scrcpy: str, serial: str, title: str, opts: dict, width: int = 0, height: int = 0,
-                     embedded: bool = False, version: str = "") -> list[str]:
+                     embedded: bool = False, version: str = "", pos: tuple[int, int] = (0, 0)) -> list[str]:
     """Linha de comandos do scrcpy (função pura, testada). O modo normal (janela própria) usa só as
     opções já provadas na v0.1 (formas curtas, aceites por todas as versões do scrcpy)."""
     cmd = [scrcpy]
@@ -34,7 +49,7 @@ def build_scrcpy_cmd(scrcpy: str, serial: str, title: str, opts: dict, width: in
     cmd += ["--window-title", title]
     if embedded:
         # sem moldura nem barra de título; o tamanho é imposto depois, quando o APKit põe a janela dentro da coluna
-        cmd += ["--window-borderless", "--window-x", "0", "--window-y", "0"]
+        cmd += ["--window-borderless", "--window-x", str(int(pos[0])), "--window-y", str(int(pos[1]))]
     ms = int(opts.get("mirror_max_size") or 0)
     if ms > 0:
         cmd += ["-m", str(ms)]
@@ -69,6 +84,7 @@ class MirrorSession:
     Chamar `poll()` de vez em quando (≈250 ms) a partir da thread da interface.
     """
 
+    VERIFY_SECS = 0.9  # a janela tem de aguentar o método tanto tempo (o SDL pode repor o estilo)
     EMBED_TIMEOUT = 25.0  # a janela só aparece depois do 1.º vídeo; no 1.º uso o telemóvel pede autorização (demora)
     WINDOW_OK_AFTER = 1.5
     REATTACH_TIMEOUT = 4.0
@@ -96,6 +112,17 @@ class MirrorSession:
         self._set_size = (0, 0)
         self._lost_at = 0.0
         self.cmd: list[str] = []
+        self.method = ""  # método de incorporação em uso: setparent | setparent_root | overlay | capture
+        self.chain: list[str] = []  # métodos ainda por tentar
+        self.attempts: list[dict] = []  # diagnóstico: o que foi tentado e porque falhou
+        self._cur = ""  # método em verificação
+        self._verify_t0 = 0.0
+        self._orig: tuple[int, int] = (0, 0)  # estilo e exstyle originais da janela do scrcpy
+        self._root = 0
+        self._ov_rect = (0, 0, 0, 0)
+        self._ov_shown: bool | None = None
+        self.capture = None  # ScreenCapture (método de emergência)
+        self.visible = True  # o UI diz se o ecrã deve estar à vista (página activa, janela não minimizada, sem diálogos)
         self.log_path = log_path
         self._logf = None
         self.version = ""
@@ -107,15 +134,18 @@ class MirrorSession:
             raise FileNotFoundError("scrcpy")
         self.version = tools.scrcpy_version()
         w = h = 0
+        pos = (0, 0)
         if embedded:
             self.host.update_idletasks()
-            w, h = max(self.host.winfo_width(), 1), max(self.host.winfo_height(), 1)
+            x, y, w, h = self._host_geom()  # já nasce no sítio da coluna (sem piscar no canto do ecrã)
+            pos = (x, y)
         self.cmd = build_scrcpy_cmd(scr, self.serial, self.title if embedded else self.friendly_title, self.opts, w, h,
-                                    embedded, self.version)
+                                    embedded, self.version, pos)
         env = {"ADB": self.adb_path} if self.adb_path else None
         self._open_log()
         self._log("%s scrcpy %s modo=%s\n$ %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), self.version or "?",
                                                    "embedded" if embedded else "window", " ".join(self.cmd)))
+        self.chain = embed_chain(str(self.opts.get("mirror_embed_method") or "auto")) if embedded else []
         self.proc = tools.popen(self.cmd, env=env)
         log.info("scrcpy lançado (pid %s, modo %s): %s", self.proc.pid, "embedded" if embedded else "window", " ".join(self.cmd))
         embed.kill_on_exit(self.proc)  # morre com o APKit, mesmo que este seja terminado à força
@@ -125,6 +155,13 @@ class MirrorSession:
 
     def start(self) -> None:
         self.out.clear()
+        if self.mode == "embedded" and not self.win.ok and os.environ.get("APKIT_EMBED_CAPTURE"):
+            # (só para QA em Linux/CI) ecrã incorporado por captura, sem scrcpy: exercita a mesma coluna do Windows
+            self.t0 = time.time()
+            self.version = ""
+            self.cmd = []
+            self._start_capture()
+            return
         self._launch(embedded=(self.mode == "embedded" and self.win.ok))
         if self.mode == "embedded" and not self.win.ok:
             self.fell_back = True
@@ -155,6 +192,8 @@ class MirrorSession:
 
     @property
     def alive(self) -> bool:
+        if self.method == "capture" and self.capture is not None:
+            return not self.capture._stop.is_set()
         return bool(self.proc and self.proc.poll() is None)
 
     def _fall_back_to_window(self, reason: str = "") -> None:
@@ -174,6 +213,7 @@ class MirrorSession:
             pass
         self.fell_back = True
         self.hwnd = 0
+        self.method, self._cur, self._orig = "", "", (0, 0)
         self._launch(embedded=False)
 
     def _host_hwnd(self) -> int:
@@ -182,34 +222,131 @@ class MirrorSession:
         except Exception:
             return 0
 
-    def _try_embed(self, info) -> bool:
-        """Põe a janela encontrada dentro do anfitrião. Regista cada passo no apkit.log."""
-        host = self._host_hwnd()
-        if not host:
-            self._fall_back_to_window("o frame do ecrã ainda não existe")
-            return False
-        self.host.update_idletasks()
-        w, h = max(self.host.winfo_width(), 1), max(self.host.winfo_height(), 1)
+    # -- cadeia de métodos de incorporação ----------------------------------------------
+    def _rec(self, method: str, ok: bool, detail: str) -> None:
+        self.attempts.append({"method": method, "ok": ok, "detail": detail, "t": round(time.time() - self.t0, 2)})
+        line = "incorporação [%s]: %s%s" % (METHOD_NAMES.get(method, method), "OK" if ok else "FALHOU", (" — " + detail) if detail else "")
+        log.info("mirror: %s", line)
+        self._log(line)
+
+    def _host_geom(self) -> tuple[int, int, int, int]:
+        """(x, y, w, h) do frame do ecrã em coordenadas de ecrã (píxeis físicos), medidas pelo Win32."""
+        h = self._host_hwnd()
+        w, hh = self.win.client_size(h) if h else (0, 0)
+        if w > 0 and hh > 0:
+            x, y = self.win.client_origin(h)
+            return x, y, w, hh
+        try:
+            return self.host.winfo_rootx(), self.host.winfo_rooty(), max(self.host.winfo_width(), 1), max(self.host.winfo_height(), 1)
+        except Exception:
+            return 0, 0, 1, 1
+
+    def _begin(self, info) -> None:
+        """Janela do scrcpy encontrada: guarda o estado original e tenta o primeiro método da cadeia."""
+        self.hwnd = info.hwnd
+        if not self._orig[0]:
+            self._orig = self.win.styles(info.hwnd)
         cw, ch = self.win.client_size(info.hwnd)
         if cw > 0 and ch > 0:
             self.aspect = (cw, ch)
-        log.info("mirror: janela do scrcpy encontrada hwnd=%#x pid=%s classe=%s título=%r tamanho=%dx%d; anfitrião=%#x %dx%d",
-                 info.hwnd, info.pid, info.cls, info.title, cw, ch, host, w, h)
-        if self.win.embed(info.hwnd, host, w, h):
-            self.hwnd = info.hwnd
-            self._set_size = (w, h)
-            self.aspect_changed = True  # o UI volta a calcular a caixa com a proporção real
+        host = self._host_hwnd()
+        self._root = self.win.root_of(host) if host else 0
+        log.info("mirror: janela do scrcpy encontrada: %s | anfitrião=%#x raiz=%#x | %s", self.win.snapshot(info.hwnd), host,
+                 self._root, self.win.dpi_info(host) if host else "")
+        self._next_method()
+
+    def _next_method(self) -> None:
+        """Tenta o próximo método; se a cadeia acabou, mostra o aviso e abre a janela normal."""
+        while self.chain:
+            m = self.chain.pop(0)
+            if m == "capture":
+                if self._start_capture():
+                    return
+                continue
+            if self._apply(m):
+                self._cur, self._verify_t0, self.state = m, time.time(), "starting"
+                return
+        why = "; ".join("%s: %s" % (METHOD_NAMES.get(a["method"], a["method"]), a["detail"]) for a in self.attempts if not a["ok"])
+        self._fall_back_to_window(why or "nenhum método de incorporação disponível")
+
+    def _apply(self, m: str) -> bool:
+        w = self.win
+        hostw = self._host_hwnd()
+        if not hostw:
+            self._rec(m, False, "o frame do ecrã ainda não existe")
+            return False
+        self.host.update_idletasks()
+        x, y, cw, ch = self._host_geom()
+        if m == "setparent":
+            ok, why = w.to_child(self.hwnd, hostw, 0, 0, cw, ch)
+        elif m == "setparent_root":
+            if not self._root:
+                self._rec(m, False, "sem janela de topo (GA_ROOT)")
+                return False
+            lx, ly = w.screen_to_client(self._root, x, y)
+            ok, why = w.to_child(self.hwnd, self._root, lx, ly, cw, ch, top=True)
+        elif m == "overlay":
+            if not self._root:
+                self._rec(m, False, "sem janela de topo (GA_ROOT)")
+                return False
+            ok, why = w.to_overlay(self.hwnd, self._root, x, y, cw, ch)
+        else:
+            self._rec(m, False, "método desconhecido")
+            return False
+        if not ok:
+            self._rec(m, False, why)
+            w.restore(self.hwnd, *self._orig)
+            return False
+        self._set_size = (cw, ch)
+        self._ov_rect = (x, y, cw, ch)
+        return True
+
+    def _verify(self) -> None:
+        """Durante VERIFY_SECS confirma que o método se mantém; só então o estado passa a «embedded»."""
+        m, w = self._cur, self.win
+        if m == "overlay":
+            ok, why = w.overlay_ok(self.hwnd)
+        else:
+            parent = self._host_hwnd() if m == "setparent" else self._root
+            cw, ch = self._set_size
+            ok, why = w.child_ok(self.hwnd, parent, cw, ch)
+        if not ok:
+            self._rec(m, False, why + " | " + w.snapshot(self.hwnd))
+            w.restore(self.hwnd, *self._orig)
+            self._cur = ""
+            self._next_method()
+            return
+        if time.time() - self._verify_t0 >= self.VERIFY_SECS:
+            self.method, self._cur = m, ""
+            self._rec(m, True, w.snapshot(self.hwnd))
+            self.aspect_changed = True
             self.state = "embedded"
             self._lost_at = 0.0
-            log.info("mirror: incorporado (hwnd=%#x). %s", info.hwnd, self.win.dpi_info(info.hwnd))
-            return True
-        self._fall_back_to_window(self.win.last_error or "SetParent/SetWindowPos recusado")
-        return False
+            self.sync(self.visible, force=True)
+
+    def _start_capture(self) -> bool:
+        """Último recurso: sem janela do scrcpy; o ecrã vem de capturas do adb (poucas imagens por segundo)."""
+        from . import capture
+
+        try:
+            if self.alive:
+                self.proc.terminate()  # type: ignore[union-attr]
+        except Exception:
+            pass
+        self.hwnd = 0
+        self.capture = capture.ScreenCapture(self.adb_path, self.serial)
+        self.capture.start()
+        self.method, self.state = "capture", "embedded"
+        self._rec("capture", True, "capturas do adb (modo de emergência)")
+        self.aspect_changed = True
+        return True
 
     def poll(self) -> str:
         """Actualiza e devolve o estado."""
         if self.state in ("idle", "exited"):
             return self.state
+        if self.method == "capture":
+            return self.state  # sem processo do scrcpy: o UI desenha as capturas
         if self.proc is not None and self.proc.poll() is not None:
             self.returncode = self.proc.returncode
             self.state = "exited"
@@ -224,32 +361,49 @@ class MirrorSession:
             if not embedded_launch:
                 if time.time() - self.t0 > self.WINDOW_OK_AFTER:
                     self.state = "window"
+            elif self._cur:
+                self._verify()
             else:
                 info = self.win.find_scrcpy(self.title, self.proc.pid if self.proc else 0)
                 if info:
-                    self._try_embed(info)
+                    self._begin(info)
                 elif time.time() - self.t0 > self.EMBED_TIMEOUT:
-                    self._fall_back_to_window("a janela do scrcpy não apareceu em %.0f s" % self.EMBED_TIMEOUT)
+                    self._rec("scrcpy", False, "a janela do scrcpy não apareceu em %.0f s" % self.EMBED_TIMEOUT)
+                    self.chain = ["capture"]  # sem janela para incorporar: resta a captura de imagens
+                    self._next_method()
         elif self.state == "embedded":
             self._watch_embedded()
         return self.state
 
     def _watch_embedded(self) -> None:
-        """Janela perdida (o scrcpy recriou-a) -> volta a incorporar; tamanho próprio do scrcpy (rodar) -> nova proporção."""
+        """Janela perdida (o scrcpy recriou-a) -> repete o método; o SDL repôs o estilo -> próximo método;
+        tamanho próprio do scrcpy (rodar) -> nova proporção."""
         if not self.win.is_window(self.hwnd):
             now = time.time()
             self._lost_at = self._lost_at or now
             info = self.win.find_scrcpy(self.title, self.proc.pid if self.proc else 0)
             if info:
                 log.info("mirror: janela recriada, a incorporar de novo")
-                self._try_embed(info)
+                self.chain = [self.method] + [m for m in embed_chain("auto") if m != self.method]
+                self.state = "starting"
+                self._orig = (0, 0)
+                self._begin(info)
             elif now - self._lost_at > self.REATTACH_TIMEOUT:
                 self._fall_back_to_window("a janela incorporada desapareceu")
             return
-        host = self._host_hwnd()
-        if host and self.win.parent_of(self.hwnd) != host and self._set_size[0]:
-            log.info("mirror: a janela deixou de estar no anfitrião, a incorporar de novo")
-            self._try_embed(embed.WinInfo(self.hwnd, self.proc.pid if self.proc else 0, self.title, "", True))
+        m = self.method
+        if m == "overlay":
+            ok, why = self.win.overlay_ok(self.hwnd)
+        else:
+            ok, why = self.win.child_ok(self.hwnd, self._host_hwnd() if m == "setparent" else self._root, *self._set_size)
+        if not ok:
+            log.warning("mirror: %s deixou de se manter (%s): a passar ao método seguinte", METHOD_NAMES.get(m, m), why)
+            self._rec(m, False, "depois de incorporado: " + why)
+            self.win.restore(self.hwnd, *self._orig)
+            order = embed_chain("auto")
+            self.chain = order[order.index(m) + 1:] if m in order else []
+            self.state, self.method = "starting", ""
+            self._next_method()
             return
         cw, ch = self.win.client_size(self.hwnd)
         sw, sh = self._set_size
@@ -259,12 +413,64 @@ class MirrorSession:
                 log.info("mirror: o scrcpy redimensionou a janela para %dx%d (era %dx%d): nova proporção", cw, ch, sw, sh)
                 self.aspect = (cw, ch)
                 self.aspect_changed = True
-            self.win.resize(self.hwnd, sw, sh)  # repõe o tamanho da coluna
+            self._ov_rect = (0, 0, 0, 0)
+            self.sync(self.visible, force=True)  # repõe o tamanho da coluna
+
+    # -- seguir a coluna (sobreposição e SetParent na janela de topo) ----------------------
+    def sync(self, visible: bool = True, force: bool = False) -> None:
+        """Mantém a janela do scrcpy exactamente sobre o frame do ecrã. Barato: só chama o Win32 se algo mudou."""
+        self.visible = visible
+        if self.state != "embedded" or not self.hwnd or self.method in ("", "capture", "setparent"):
+            if self.method == "setparent" and self.hwnd:
+                self._show(visible)
+            return
+        w = self.win
+        x, y, cw, ch = self._host_geom()
+        show = bool(visible and cw > 8 and ch > 8 and not w.is_iconic(self._root))
+        if self.method == "overlay" and w.owner_of(self.hwnd) != self._root:
+            # o dono não ficou definido: nunca cobrir outras aplicações; só se mostra com o APKit (ou o ecrã) em primeiro plano
+            fg = int(w.u.GetForegroundWindow() or 0)
+            show = show and fg in (self._root, self.hwnd)
+        self._show(show)
+        if not show:
+            return
+        if self.method == "overlay":
+            if (x, y, cw, ch) != self._ov_rect or force:
+                if w.move(self.hwnd, x, y, cw, ch):
+                    self._ov_rect = (x, y, cw, ch)
+                    self._set_size = (cw, ch)
+        else:  # setparent_root: coordenadas relativas à janela de topo
+            lx, ly = w.screen_to_client(self._root, x, y)
+            if (lx, ly, cw, ch) != self._ov_rect or force:
+                if w.move(self.hwnd, lx, ly, cw, ch, top=True):
+                    self._ov_rect = (lx, ly, cw, ch)
+                    self._set_size = (cw, ch)
+
+    def _show(self, v: bool) -> None:
+        if v != self._ov_shown:
+            self._ov_shown = v
+            self.win.show(self.hwnd, v)
+
+    def diagnostics(self) -> str:
+        """Texto para o Diagnóstico: método usado, tentativas e erros Win32."""
+        lines = ["método em uso: %s" % (METHOD_NAMES.get(self.method, self.method) or "(nenhum)"),
+                 "estado: %s" % self.state, "ordem configurada: %s" % self.opts.get("mirror_embed_method", "auto")]
+        for a in self.attempts:
+            lines.append("  [%5.1fs] %-14s %s %s" % (a["t"], a["method"], "OK    " if a["ok"] else "FALHOU", a["detail"]))
+        if self.win.ok and self.hwnd:
+            lines.append("janela: " + self.win.snapshot(self.hwnd))
+        if self.fallback_reason:
+            lines.append("recuo para janela normal: " + self.fallback_reason)
+        return "\n".join(lines)
 
     def fit(self, w: int, h: int) -> None:
-        if self.state == "embedded":
+        if self.state != "embedded":
+            return
+        if self.method == "setparent":
             if self.win.resize(self.hwnd, w, h):
                 self._set_size = (max(w, 1), max(h, 1))
+        else:
+            self.sync(self.visible, force=True)
 
     def rehost(self, frame) -> bool:
         """Muda a janela do scrcpy para outro frame (ecrã inteiro)."""
@@ -272,18 +478,34 @@ class MirrorSession:
             return False
         self.host = frame
         frame.update_idletasks()
-        ok = self.win.embed(self.hwnd, frame.winfo_id(), frame.winfo_width(), frame.winfo_height())
-        self._set_size = (max(frame.winfo_width(), 1), max(frame.winfo_height(), 1))
-        return ok
+        if self.method == "setparent":
+            ok = self.win.embed(self.hwnd, frame.winfo_id(), frame.winfo_width(), frame.winfo_height())
+            self._set_size = (max(frame.winfo_width(), 1), max(frame.winfo_height(), 1))
+            return ok
+        self._root = self.win.root_of(frame.winfo_id())
+        if self.method == "overlay":
+            self.win.set_owner(self.hwnd, self._root)
+        elif self.method == "setparent_root":  # mudou a janela de topo: pendura-se na nova
+            x, y, cw, ch = self._host_geom()
+            lx, ly = self.win.screen_to_client(self._root, x, y)
+            ok, why = self.win.to_child(self.hwnd, self._root, lx, ly, cw, ch, top=True)
+            self._set_size = (cw, ch)
+            if not ok:
+                self._rec("setparent_root", False, "ecrã inteiro: " + why)
+                return False
+        self.sync(self.visible, force=True)
+        return True
 
     def focus(self) -> None:
-        if self.state == "embedded":
+        if self.state == "embedded" and self.hwnd:
             self.win.focus(self.hwnd)
 
     def stop(self) -> None:
         """Termina o scrcpy sem bloquear a interface (o kill, se for preciso, corre noutra thread)."""
         proc = self.proc
         try:
+            if self.capture is not None:
+                self.capture.stop()
             if self.state == "embedded" and self.hwnd:
                 self.win.hide(self.hwnd)  # some já da coluna; o processo é terminado a seguir
             if proc is not None and proc.poll() is None:

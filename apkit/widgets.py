@@ -30,7 +30,7 @@ def snap_height(h: int) -> int:
     return th.H_TINY if h <= 26 else th.H_SM if h <= 32 else th.H_MD if h <= 38 else th.H_LG
 
 
-def btn(parent, text="", command=None, kind="secondary", icon=None, width=None, height=34, size=13, **kw):
+def btn(parent, text="", command=None, kind="secondary", icon=None, width=None, height=34, size=13, icon_size=None, **kw):
     """Botão com ícone. kind: primary | secondary | ghost | danger | tool (só ícone)."""
     height = snap_height(height)
     ic_col = {"primary": "on_accent", "danger": "err"}.get(kind, "text")
@@ -44,13 +44,14 @@ def btn(parent, text="", command=None, kind="secondary", icon=None, width=None, 
                      border_color=th.BORDER),
     }[kind]
     styles.update(kw)
-    img = icons.icon(icon, ic_col, 17 if kind != "tool" else 18) if icon else None
+    isz = icon_size or (17 if kind != "tool" else 18)
+    img = icons.icon(icon, ic_col, isz) if icon else None
     if kind == "tool" and width is None:
         width = height
     font = F(size, "bold" if kind == "primary" else "normal")
     if text:  # largura medida pelo texto (+ícone + margens): nunca corta nem sobrepõe os vizinhos
         try:
-            need = int(font.measure(text)) + 26 + (17 + 8 if img else 0)
+            need = int(font.measure(text)) + 26 + (isz + 8 if img else 0)
         except Exception:
             need = 28 + 8 * len(text)
         width = max(width or 0, need, 40)
@@ -88,7 +89,7 @@ def entry(parent, **kw):
 
 def option(parent, values, variable=None, command=None, width=150, **kw):
     return ctk.CTkOptionMenu(parent, values=values, variable=variable, command=command, width=width, height=th.H_MD,
-                             corner_radius=8, font=F(13), dropdown_font=F(13), fg_color=th.SURFACE2,
+                             corner_radius=8, font=F(13), dropdown_font=F(13), dynamic_resizing=False, fg_color=th.SURFACE2,
                              button_color=th.RAISED, button_hover_color=th.BORDER, text_color=th.TEXT,
                              dropdown_fg_color=th.SURFACE, dropdown_text_color=th.TEXT,
                              dropdown_hover_color=th.RAISED, **kw)
@@ -119,20 +120,33 @@ class Tooltip:
 
     def _enter(self, _e=None):
         self._leave()
-        self.job = self.w.after(550, self._show)
+        self.job = self.w.after(350, self._show)
 
     def _show(self):
         if not self.text:
             return
         try:
+            try:
+                sc = ctk.ScalingTracker.get_widget_scaling(self.w)
+            except Exception:
+                sc = 1.0
             x = self.w.winfo_rootx() + 4
             y = self.w.winfo_rooty() + self.w.winfo_height() + 6
             self.tip = tk.Toplevel(self.w)
             self.tip.overrideredirect(True)
             self.tip.attributes("-topmost", True)
-            tk.Label(self.tip, text=self.text, bg=th.pick(th.RAISED), fg=th.pick(th.TEXT), bd=0, padx=8, pady=4,
-                     font=(th.FONT or "TkDefaultFont", 10), highlightthickness=1,
-                     highlightbackground=th.pick(th.BORDER)).pack()
+            # 14 px lógicos (≥ 13–14 px pedidos), com folga à volta: legível sem esforço
+            lab = tk.Label(self.tip, text=self.text, bg=th.pick(th.RAISED), fg=th.pick(th.TEXT), bd=0,
+                           padx=int(12 * sc), pady=int(7 * sc), font=(th.family(), -int(round(14 * sc)), "bold"),
+                           highlightthickness=1, highlightbackground=th.pick(th.BORDER), justify="left")
+            lab.pack()
+            self.tip.update_idletasks()
+            sw, sh = self.tip.winfo_screenwidth(), self.tip.winfo_screenheight()
+            tw, th_ = self.tip.winfo_reqwidth(), self.tip.winfo_reqheight()
+            if x + tw > sw - 8:
+                x = max(8, sw - tw - 8)
+            if y + th_ > sh - 8:  # sem espaço por baixo: põe por cima do botão
+                y = max(8, self.w.winfo_rooty() - th_ - 6)
             self.tip.geometry("+%d+%d" % (x, y))
         except Exception:
             self.tip = None
@@ -290,6 +304,95 @@ class PopupMenu:
                 pass
 
 
+class ExamplesPanel:
+    """Painel de exemplos clicáveis (comando em letra mono + descrição), com deslize. Clicar num exemplo chama `on_pick`."""
+
+    def __init__(self, anchor, title: str, items: list[tuple[str, str]], on_pick, width: int = 520, hint: str = ""):
+        self.anchor, self.on_pick, self.top = anchor, on_pick, None
+        root = anchor.winfo_toplevel()
+        sc = 1.0
+        try:
+            sc = ctk.ScalingTracker.get_window_scaling(root)
+        except Exception:
+            pass
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        top = tk.Toplevel(root)
+        self.top = top
+        top.overrideredirect(True)
+        top.attributes("-topmost", True)
+        top.configure(bg=th.pick(th.BORDER))
+        outer = ctk.CTkFrame(top, fg_color=th.SURFACE, corner_radius=0)
+        outer.pack(padx=1, pady=1, fill="both", expand=True)
+        head = ctk.CTkFrame(outer, fg_color="transparent")
+        head.pack(fill="x", padx=14, pady=(12, 2))
+        label(head, title, 15, "bold").pack(side="left")
+        x = btn(head, "", self.close, "ghost", "x", height=th.H_SM)
+        x.pack(side="right")
+        if hint:
+            label(outer, hint, 13, color=th.MUTED, wraplength=width - 30, justify="left").pack(fill="x", padx=14, pady=(0, 6))
+        max_h = int(min(sh * 0.62, 560 * sc) / sc)
+        body = ctk.CTkScrollableFrame(outer, fg_color="transparent", width=width - 30, height=max_h - 60)
+        body.pack(fill="both", expand=True, padx=(8, 4), pady=(0, 8))
+        for it in items:
+            self._row(body, it[0], it[1], width - 60, it[2] if len(it) > 2 else it[0])
+        top.update_idletasks()
+        w, h = top.winfo_reqwidth(), top.winfo_reqheight()
+        ax, ay = anchor.winfo_rootx(), anchor.winfo_rooty() + anchor.winfo_height() + 6
+        ax = max(4, min(ax, sw - w - 8))
+        if ay + h > sh - 40:
+            ay = max(4, anchor.winfo_rooty() - h - 6)
+        top.geometry("%dx%d+%d+%d" % (w, h, ax, ay))
+        top.bind("<Escape>", lambda e: self.close())
+        top.bind("<Button-1>", self._click, add="+")
+        try:
+            top.focus_force()
+            top.grab_set()
+        except Exception:
+            pass
+
+    def _row(self, parent, cmd: str, desc: str, wrap: int, shown: str = ""):
+        fr = ctk.CTkFrame(parent, fg_color="transparent", corner_radius=8, cursor="hand2")
+        fr.pack(fill="x", pady=1)
+        l1 = ctk.CTkLabel(fr, text=shown or cmd, font=th.mono(14), text_color=th.accent(), anchor="w", justify="left", wraplength=wrap)
+        l1.pack(fill="x", padx=12, pady=(7, 0))
+        l2 = ctk.CTkLabel(fr, text=desc, font=F(13), text_color=th.MUTED, anchor="w", justify="left", wraplength=wrap)
+        l2.pack(fill="x", padx=12, pady=(0, 7))
+
+        def enter(_e=None):
+            fr.configure(fg_color=th.RAISED)
+
+        def leave(_e=None):
+            fr.configure(fg_color="transparent")
+
+        for w in (fr, l1, l2):
+            w.bind("<Enter>", enter)
+            w.bind("<Leave>", leave)
+            w.bind("<Button-1>", lambda e, c=cmd: self._pick(c))
+
+    def _pick(self, cmd: str):
+        self.close()
+        self.on_pick(cmd)
+
+    def _click(self, e):
+        if not self.top:
+            return
+        x0, y0 = self.top.winfo_rootx(), self.top.winfo_rooty()
+        if not (x0 <= e.x_root <= x0 + self.top.winfo_width() and y0 <= e.y_root <= y0 + self.top.winfo_height()):
+            self.close()
+
+    def close(self):
+        t, self.top = self.top, None
+        if t is not None:
+            try:
+                t.grab_release()
+            except Exception:
+                pass
+            try:
+                t.destroy()
+            except Exception:
+                pass
+
+
 def popup_below(widget, items: list[dict], width: int = 250, align: str = "left") -> PopupMenu:
     m = PopupMenu(widget, items, width)
     widget.update_idletasks()
@@ -369,6 +472,10 @@ class Sparkline(tk.Canvas):
 
     def _cfg(self, e):
         self.W, self.H = e.width, e.height
+        self.redraw()
+
+    def retheme(self):
+        self.configure(bg=th.pick(th.SURFACE2))
         self.redraw()
 
     def push(self, v: float | None, keep: int = 60) -> None:

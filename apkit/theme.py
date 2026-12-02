@@ -76,8 +76,24 @@ _resolved = "dark"    # tema real em uso
 _accent = "teal"
 
 
-def _t(v: str) -> tuple:
-    return (v, v)
+class Col(list):
+    """Cor «viva»: lista [claro, escuro] que o customtkinter aceita como tupla. Os widgets guardam ESTE objecto;
+    trocar de tema é alterar o conteúdo no mesmo sítio e mandar redesenhar (sem reconstruir a interface)."""
+    __slots__ = ()
+    __hash__ = object.__hash__
+
+    def set(self, v: str) -> None:
+        self[:] = [v, v]
+
+
+def _t(v: str) -> "Col":
+    c = Col()
+    c.set(v)
+    return c
+
+
+_live: dict[str, Col] = {}
+_ACC, _ACC_H, _ACC_S, _ON_ACC = _t("#000000"), _t("#000000"), _t("#000000"), _t("#FFFFFF")
 
 
 def system_is_dark() -> bool:
@@ -112,8 +128,9 @@ def _lum(hexcol: str) -> float:
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
-def apply(name: str, accent: str = "") -> str:
-    """Activa um tema (e opcionalmente o acento). Devolve o nome real do tema aplicado."""
+def apply(name: str, accent: str = "", set_mode: bool = True) -> str:
+    """Activa um tema (e opcionalmente o acento) ALTERANDO as cores vivas no mesmo sítio. Devolve o nome real do tema.
+    set_mode=False não mexe no modo claro/escuro do customtkinter (o chamador trata do redesenho)."""
     global _theme, _resolved, _accent
     _theme = name if name in THEME_NAMES else "dark"
     _resolved = resolve(_theme)
@@ -125,10 +142,26 @@ def apply(name: str, accent: str = "") -> str:
                    ("faint", "FAINT"), ("log", "LOG_BG"), ("mirror", "MIRROR_BG"), ("ok", "OK"), ("warn", "WARN"),
                    ("err", "ERR"), ("err_soft", "ERR_SOFT"), ("err_hover", "ERR_HOVER"), ("crash", "CRASH_BG"),
                    ("star", "STAR")):
-        g[var] = _t(th[k])
-    g["WHITE"] = _t("#FFFFFF")
-    ctk.set_appearance_mode(th["base"])
+        c = _live.get(var)
+        if c is None:
+            c = _live[var] = _t(th[k])
+        else:
+            c.set(th[k])
+        g[var] = c
+    if "WHITE" not in _live:
+        _live["WHITE"] = g["WHITE"] = _t("#FFFFFF")
+    base, hover, soft = _acc()
+    _ACC.set(base)
+    _ACC_H.set(hover)
+    _ACC_S.set(soft)
+    _ON_ACC.set("#0B0B0B" if _lum(base) > 0.55 else "#FFFFFF")
+    if set_mode:
+        ctk.set_appearance_mode(th["base"])
     return _resolved
+
+
+def base_mode() -> str:
+    return THEMES[_resolved]["base"]
 
 
 def theme_name() -> str:
@@ -155,21 +188,21 @@ def _acc(name: str | None = None, resolved: str | None = None) -> tuple[str, str
     return base, hover, soft
 
 
-def accent() -> tuple:
-    return _t(_acc()[0])
+def accent() -> Col:
+    return _ACC
 
 
-def accent_hover() -> tuple:
-    return _t(_acc()[1])
+def accent_hover() -> Col:
+    return _ACC_H
 
 
-def accent_soft() -> tuple:
-    return _t(_acc()[2])
+def accent_soft() -> Col:
+    return _ACC_S
 
 
-def on_accent() -> tuple:
+def on_accent() -> Col:
     """Cor do texto sobre o acento (preto ou branco conforme o contraste)."""
-    return _t("#0B0B0B" if _lum(_acc()[0]) > 0.55 else "#FFFFFF")
+    return _ON_ACC
 
 
 def accent_name() -> str:
@@ -198,6 +231,18 @@ def preview_colors(name: str, accent_name_: str = "") -> dict:
     base, hover, soft = _acc(accent_name_ or th["accent"], r)
     th.update(accent=base, accent_soft=soft)
     return th
+
+
+def family() -> str:
+    """Nome de família para fontes tk/ttk dadas em píxeis (a «TkDefaultFont» é um nome de fonte, não uma família)."""
+    if FONT:
+        return FONT
+    try:
+        import tkinter.font as tkfont
+
+        return tkfont.nametofont("TkDefaultFont").actual("family")
+    except Exception:
+        return "DejaVu Sans"
 
 
 def font(size: int = 13, weight: str = "normal") -> ctk.CTkFont:
