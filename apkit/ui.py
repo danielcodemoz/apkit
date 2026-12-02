@@ -513,6 +513,11 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
 
     # ------------------------------------------------------------------ ciclo
     def _pump(self):
+        # Reagenda ANTES de correr os callbacks: um callback que abre um diálogo modal (wait_window) corre um
+        # loop de eventos aninhado; se o reagendamento ficasse para o fim, a fila deixava de ser processada
+        # enquanto o diálogo estivesse aberto (ex.: o interruptor de permissões nunca recebia o resultado).
+        if not self._stop.is_set():
+            self.after(80, self._pump)
         try:
             for _ in range(60):
                 fn = self._ui_q.get_nowait()
@@ -526,8 +531,6 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             self.drain_log()
         except Exception:
             log.exception("log")
-        if not self._stop.is_set():
-            self.after(80, self._pump)
 
     def _tick(self):
         try:
@@ -550,6 +553,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self._stop.set()
         self._wake.set()
         try:
+            self.shutdown_device()
             self.shutdown_errors()
             self.shutdown_mirror()
             self.cfg.win_zoomed = (self.state() == "zoomed") if os.name == "nt" else bool(self.attributes("-zoomed"))

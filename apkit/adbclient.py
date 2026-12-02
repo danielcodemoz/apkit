@@ -860,6 +860,11 @@ class LogStream:
             pass
         finally:
             self.alive = False
+            try:  # libertar o pipe e recolher o processo (no Windows deixava um handle aberto por cada reinício)
+                self.proc.stdout.close()
+                self.proc.wait(timeout=2)
+            except Exception:
+                pass
             self.out.put((self, None))  # sinal: terminou (telemóvel desligado?)
 
     def stop(self) -> None:
