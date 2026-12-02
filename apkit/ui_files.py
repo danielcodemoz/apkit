@@ -13,7 +13,7 @@ from . import icons, parsers, paths
 from . import theme as th
 from .adbclient import AdbError
 from .i18n import T
-from .widgets import F, PopupMenu, btn, entry, label, option, tip
+from .widgets import F, PopupMenu, autowrap, btn, entry, label, option, tip
 
 log = logging.getLogger("apkit")
 
@@ -39,9 +39,11 @@ class FilesMixin:
         t = ctk.CTkFrame(head, fg_color="transparent")
         t.grid(row=0, column=0, sticky="w")
         label(t, T("files.title"), 24, "bold").pack(anchor="w")
-        label(t, T("files.subtitle"), 13, color=th.MUTED).pack(anchor="w")
+        sub = label(t, T("files.subtitle"), 13, color=th.MUTED)
+        sub.pack(anchor="w")
         bt = ctk.CTkFrame(head, fg_color="transparent")
         bt.grid(row=0, column=1, sticky="e")
+        autowrap(sub, head, bt)
         btn(bt, T("files.push"), self.files_push_pick, "primary", "upload", height=36).pack(side="left", padx=3)
         btn(bt, T("files.pull"), self.files_pull, "secondary", "download", height=36).pack(side="left", padx=3)
         btn(bt, T("files.mkdir"), self.files_mkdir, "secondary", "folder_open", height=36).pack(side="left", padx=3)

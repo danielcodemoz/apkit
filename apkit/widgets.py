@@ -41,9 +41,15 @@ def btn(parent, text="", command=None, kind="secondary", icon=None, width=None, 
     img = icons.icon(icon, ic_col, 17 if kind != "tool" else 18) if icon else None
     if kind == "tool" and width is None:
         width = height
+    font = F(size, "bold" if kind == "primary" else "normal")
+    if text:  # largura medida pelo texto (+ícone + margens): nunca corta nem sobrepõe os vizinhos
+        try:
+            need = int(font.measure(text)) + 26 + (17 + 8 if img else 0)
+        except Exception:
+            need = 28 + 8 * len(text)
+        width = max(width or 0, need, 40)
     b = ctk.CTkButton(parent, text=text, image=img, compound="left", command=command, height=height,
-                      width=width or (28 if not text else 0) or 28, corner_radius=8, font=F(size, "bold" if kind == "primary" else "normal"),
-                      text_color_disabled=th.FAINT, **styles)
+                      width=width or 28, corner_radius=8, font=font, text_color_disabled=th.FAINT, **styles)
     if not text and img:
         b.configure(width=width or height)
     b._icon_name = icon  # type: ignore[attr-defined]
@@ -298,6 +304,7 @@ class TabBar(ctk.CTkFrame):
         self.buttons: dict[str, ctk.CTkButton] = {}
         self.lines: dict[str, ctk.CTkFrame] = {}
         self.tabs = tabs
+        self.level = 0
         self.inner = ctk.CTkFrame(self, fg_color="transparent")
         self.inner.pack(side="left", padx=(14, 0))
         for tid, text, ic in tabs:
@@ -307,12 +314,22 @@ class TabBar(ctk.CTkFrame):
                               corner_radius=6, fg_color="transparent", hover_color=th.RAISED, text_color=th.MUTED,
                               font=F(14), command=lambda t=tid: self.select(t))
             b.pack(side="top")
-            ln = ctk.CTkFrame(cell, height=2, fg_color="transparent", corner_radius=1)
+            ln = ctk.CTkFrame(cell, width=1, height=2, fg_color="transparent", corner_radius=1)  # width=1: o padrão (200) alargava cada separador
             ln.pack(side="top", fill="x", padx=10)
             self.buttons[tid], self.lines[tid] = b, ln
         self.right = ctk.CTkFrame(self, fg_color="transparent")
         self.right.pack(side="right", padx=12)
         self.current = ""
+
+    def set_level(self, level: int) -> None:
+        """0 = ícone + texto, 1 = texto mais curto/estreito, 2 = só ícones (com dica)."""
+        self.level = level
+        for tid, text, _ic in self.tabs:
+            b = self.buttons[tid]
+            b.configure(text="" if level == 2 else text + ("  " + getattr(self, "badges", {}).get(tid, "") if getattr(self, "badges", {}).get(tid) else ""), width=44 if level == 2 else (92 if level == 1 else 110))
+            if not hasattr(b, "_tipped"):
+                tip(b, text)
+                b._tipped = True
 
     def select(self, tid: str, notify: bool = True) -> None:
         ic = {t[0]: t[2] for t in self.tabs}
@@ -327,7 +344,9 @@ class TabBar(ctk.CTkFrame):
 
     def set_badge(self, tid: str, text: str) -> None:
         ic = {t[0]: t[1] for t in self.tabs}
-        self.buttons[tid].configure(text=ic[tid] + ("  " + text if text else ""))
+        self.badges = getattr(self, "badges", {})
+        self.badges[tid] = text
+        self.buttons[tid].configure(text=("" if self.level == 2 else ic[tid] + ("  " + text if text else "")))
 
 
 # ---------------------------------------------------------------------------
@@ -371,3 +390,57 @@ class Sparkline(tk.Canvas):
         self.create_line(*pts, fill=acc, width=2, smooth=True)
         self.create_text(W - 6, 8, text="%.0f%s" % (vals[-1], self.unit), fill=th.pick(th.MUTED), anchor="e",
                          font=(th.FONT or "TkDefaultFont", 9))
+
+
+class Flow(ctk.CTkFrame):
+    """Fila de controlos que quebra para a linha de baixo quando a largura não chega (nada fica cortado nem sobreposto)."""
+
+    def __init__(self, master, gap: int = 6, **kw):
+        super().__init__(master, fg_color="transparent", **kw)
+        self.gap = gap
+        self.items: list[tk.Widget] = []
+        self._sig = None
+        self._job = None
+        self.bind("<Configure>", self._soon)
+
+    def add(self, w, expand_min: int = 0):
+        self.items.append(w)
+        self._sig = None
+        self._soon()
+        return w
+
+    def _soon(self, _e=None):
+        if self._job is None:
+            self._job = self.after_idle(self.relayout)
+
+    def relayout(self):
+        self._job = None
+        try:
+            width = self.winfo_width()
+            if width <= 1:
+                return
+            sig = (width, tuple(w.winfo_reqwidth() for w in self.items))
+            if sig == self._sig:
+                return
+            self._sig = sig
+            x = row = col = 0
+            for w in self.items:
+                rw = w.winfo_reqwidth() + self.gap
+                if x + rw - self.gap > width and col > 0:
+                    row, col, x = row + 1, 0, 0
+                w.grid(row=row, column=col, padx=(0, self.gap), pady=(0, self.gap // 2), sticky="w")
+                x += rw
+                col += 1
+        except tk.TclError:
+            pass
+
+
+def autowrap(lbl, container, reserve=None, minimum: int = 140) -> None:
+    """Faz o texto quebrar linha conforme a largura disponível em `container` (menos `reserve` widget ou px)."""
+    def fit(_e=None):
+        try:
+            r = reserve.winfo_reqwidth() if hasattr(reserve, "winfo_reqwidth") else int(reserve or 0)
+            lbl.configure(wraplength=max(container.winfo_width() - r - 36, minimum), justify="left")
+        except tk.TclError:
+            pass
+    container.bind("<Configure>", fit, add="+")

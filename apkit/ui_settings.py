@@ -8,7 +8,7 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-from . import __version__, config as cfgmod, dialogs, icons, paths, tools, update
+from . import __version__, config as cfgmod, dialogs, diagnostics, icons, paths, tools, update
 from . import theme as th
 from .i18n import T, get_lang, set_lang
 from .widgets import F, btn, card, entry, label, option, segmented, separator, switch, tip
@@ -43,10 +43,37 @@ class SettingsMixin:
         self._build_mirror_section(sc)
         self._build_files_section(sc)
         self._build_system_section(sc)
+        self._reflow_job = None
+        sc.bind("<Configure>", lambda e: self._reflow_later(sc))
+
+    def _reflow_later(self, sc):
+        if self._reflow_job:
+            sc.after_cancel(self._reflow_job)
+        self._reflow_job = sc.after(120, lambda: self._reflow(sc))
+
+    def _reflow(self, sc):
+        """Com pouca largura (janela ~1024) os cartões ficam numa só coluna, sem esmagar os controlos."""
+        try:
+            narrow = sc.winfo_width() < 820
+            if narrow == getattr(self, "_narrow", None):
+                return
+            self._narrow = narrow
+            r = 0
+            for c, row, col, span in self._secs:
+                if narrow:
+                    c.grid_configure(row=r, column=0, columnspan=2)
+                    r += 1
+                else:
+                    c.grid_configure(row=row, column=col, columnspan=span)
+        except tk.TclError:
+            pass
 
     def _sec(self, parent, title, ic, row, col, span=1):
         c = card(parent)
         c.grid(row=row, column=col, columnspan=span, sticky="nsew", padx=6, pady=6)
+        if not hasattr(self, "_secs") or getattr(self, "_secs_parent", None) is not parent:
+            self._secs, self._secs_parent = [], parent
+        self._secs.append((c, row, col, span))
         h = ctk.CTkFrame(c, fg_color="transparent")
         h.pack(fill="x", padx=16, pady=(14, 6))
         ctk.CTkLabel(h, text="", image=icons.icon(ic, "accent", 18)).pack(side="left")
@@ -56,11 +83,23 @@ class SettingsMixin:
         return b
 
     def _row(self, parent, text, widget_fn, hint=""):
+        """Texto à esquerda (quebra a linha) e controlo à direita com largura própria: nunca se sobrepõem."""
         r = ctk.CTkFrame(parent, fg_color="transparent")
         r.pack(fill="x", pady=4)
-        label(r, text, 13).pack(side="left")
+        r.columnconfigure(0, weight=1)
+        lb = label(r, text, 13)
+        lb.grid(row=0, column=0, sticky="w")
+        lb.configure(justify="left", wraplength=170)
         w = widget_fn(r)
-        w.pack(side="right")
+        w.grid(row=0, column=1, sticky="e", padx=(10, 0))
+
+        def fit(e, lb=lb, w=w):
+            try:
+                lb.configure(wraplength=max(e.width - w.winfo_reqwidth() - 24, 90))
+            except tk.TclError:
+                pass
+
+        r.bind("<Configure>", fit)
         if hint:
             tip(r, hint)
         return w
@@ -221,6 +260,10 @@ class SettingsMixin:
     # ------------------------------------------------------------------ espelho
     def _build_mirror_section(self, sc):
         b = self._sec(sc, T("set.mirror"), "phone", 1, 1)
+        modes = [("window", T("set.mode_window")), ("embedded", T("set.mode_embedded"))]
+        mv = tk.StringVar(value=dict(modes)[self.cfg.mirror_mode])
+        self._row(b, T("set.mode"), lambda p: option(p, [t for _, t in modes], mv, width=210, command=self.choose_mirror_mode))
+        label(b, T("set.mode_hint"), 11, color=th.FAINT, wraplength=360, justify="left").pack(anchor="w", pady=(0, 4))
         auto = tk.BooleanVar(value=self.cfg.mirror_auto_open)
         self._row(b, T("set.auto_open"), lambda p: switch(p, "", auto, command=lambda: self.set_val("mirror_auto_open", auto.get()), width=44))
         sizes = [(v, T(l) if l.startswith("set.") else l) for v, l in SIZES]
@@ -234,10 +277,11 @@ class SettingsMixin:
                           ("mirror_show_touches", "set.touches"), ("mirror_audio", "set.audio")):
             v = tk.BooleanVar(value=getattr(self.cfg, key))
             self._row(b, T(tkey), lambda p, v=v, key=key: switch(p, "", v, command=lambda: self.set_val(key, v.get(), True), width=44))
-        rc = [("menu", T("set.rc_menu")), ("back", T("set.rc_back"))]
-        rv = tk.StringVar(value=dict(rc)[self.cfg.right_click])
-        self._row(b, T("set.right_click"), lambda p: option(p, [t for _, t in rc], rv, width=190,
-                                                           command=lambda v: self.set_val("right_click", next(k for k, t in rc if t == v), True)))
+        if self.cfg.mirror_mode == "embedded":
+            rc = [("menu", T("set.rc_menu")), ("back", T("set.rc_back"))]
+            rv = tk.StringVar(value=dict(rc)[self.cfg.right_click])
+            self._row(b, T("set.right_click"), lambda p: option(p, [t for _, t in rc], rv, width=210,
+                                                               command=lambda v: self.set_val("right_click", next(k for k, t in rc if t == v), True)))
         rm = [("auto", T("set.rec_auto")), ("screenrecord", "screenrecord"), ("scrcpy", "scrcpy")]
         rmv = tk.StringVar(value=dict(rm)[self.cfg.record_method])
         self._row(b, T("set.rec_method"), lambda p: option(p, [t for _, t in rm], rmv, width=190,
@@ -258,6 +302,19 @@ class SettingsMixin:
         btn(r2, T("set.storage_save"), self.save_storage, "secondary", "check", height=32, size=12).pack(side="left")
         btn(r2, T("set.storage_default"), lambda: self.apply_storage(""), "ghost", "undo", height=32, size=12).pack(side="left", padx=6)
         btn(r2, T("btn.open_folder"), lambda: self.open_folder(paths.storage_root()), "ghost", "folder", height=32, size=12).pack(side="left")
+
+    def choose_mirror_mode(self, value: str):
+        mode = "embedded" if value == T("set.mode_embedded") else "window"
+        if mode == self.cfg.mirror_mode:
+            return
+        if mode == "embedded" and self.dialog(T("set.mode"), T("set.mode_warn"),
+                                              [("yes", T("btn.ok"), "primary"), ("no", T("btn.cancel"), "ghost")]) != "yes":
+            self.rebuild_ui("settings")
+            return
+        self.stop_mirror()
+        self.cfg.mirror_mode = mode
+        self.save_cfg()
+        self.rebuild_ui("settings")
 
     def pick_storage(self):
         d = filedialog.askdirectory(parent=self, title=T("set.storage"), initialdir=str(paths.storage_root().parent))
@@ -294,12 +351,37 @@ class SettingsMixin:
         self.update_lbl = label(r, "", 12, color=th.MUTED)
         self.update_lbl.pack(side="left", padx=10)
         label(b, T("set.update_note"), 11, color=th.FAINT, wraplength=380, justify="left").pack(anchor="w", pady=(2, 8))
+        separator(b).pack(fill="x", pady=8)
+        ex = tk.BooleanVar(value=self.cfg.experimental)
+
+        def on_exp():
+            self.cfg.experimental = ex.get()
+            self.save_cfg()
+            self.rebuild_ui("settings")
+
+        self._row(b, T("set.experimental"), lambda p: switch(p, "", ex, command=on_exp, width=44))
+        label(b, T("set.experimental_hint"), 11, color=th.FAINT, wraplength=360, justify="left").pack(anchor="w", pady=(0, 4))
+        separator(b).pack(fill="x", pady=8)
+        tp = [("system", T("set.tools_pref_system")), ("bundled", T("set.tools_pref_bundled"))]
+        tv = tk.StringVar(value=dict(tp)[self.cfg.tools_prefer])
+
+        def on_pref(v):
+            mode = next(k for k, t in tp if t == v)
+            self.cfg.tools_prefer = mode
+            self.save_cfg()
+            tools.set_prefer(mode)
+            self.rebuild_ui("settings")
+
+        self._row(b, T("set.tools_pref"), lambda p: option(p, [t for _, t in tp], tv, width=210, command=on_pref))
         sm = tools.scrcpy_meta()
-        bd = tools.bundle_dir()
-        label(b, T("set.tools", scrcpy=sm.get("version", "?"), where=T("set.tools_bundled") if bd else T("set.tools_system")),
-              12, color=th.MUTED, wraplength=380, justify="left").pack(anchor="w")
-        label(b, "adb: %s\nscrcpy: %s" % (tools.find_tool("adb") or "—", tools.find_tool("scrcpy") or "—"), 11, color=th.FAINT,
-              wraplength=380, justify="left").pack(anchor="w", pady=(4, 0))
+        adb_p, scr_p = tools.find_tool("adb"), tools.find_tool("scrcpy")
+        label(b, "adb: %s [%s]\nscrcpy: %s [%s] %s" % (adb_p or "—", tools.tool_source(adb_p) or "—", scr_p or "—",
+                                                       tools.tool_source(scr_p) or "—", tools.scrcpy_version() if scr_p else ""),
+              11, color=th.FAINT, wraplength=360, justify="left").pack(anchor="w", pady=(2, 6))
+        r3 = ctk.CTkFrame(b, fg_color="transparent")
+        r3.pack(fill="x", pady=(4, 0))
+        btn(r3, T("diag.button"), self.export_diagnostic, "secondary", "bug", height=32, size=12).pack(side="left")
+        btn(r3, T("set.open_logs"), lambda: self.open_folder(paths.logs_dir()), "ghost", "folder", height=32, size=12).pack(side="left", padx=6)
 
     def check_updates(self, silent: bool = False):
         def done(r):
@@ -337,6 +419,22 @@ class SettingsMixin:
         self.save_cfg()
         self.rebuild_ui("settings")
         self.toast(T("msg.reset_done"), "ok", 4)
+
+    # ------------------------------------------------------------------ diagnóstico
+    def export_diagnostic(self):
+        self.toast(T("diag.working"), "info", 20)
+        extra = {"Janela": "%dx%d" % (self.winfo_width(), self.winfo_height()), "Escala Tk": "%.2f" % float(self.tk.call("tk", "scaling")),
+                 "Modo do ecrã": self.cfg.mirror_mode + (" (experimental)" if self.cfg.experimental else ""),
+                 "Telemóvel": "%s" % (self.dev_info or "(nenhum)")}
+
+        def done(p):
+            if isinstance(p, Exception):
+                self.dialog(T("dlg.error"), T("diag.fail", err=str(p)[:300]))
+                return
+            self.toast("")
+            self.saved_dialog("diag.saved", p)
+
+        self.bg(lambda: diagnostics.build(self.adb, extra), done)
 
     # ------------------------------------------------------------------ Sobre
     def about_dialog(self):
