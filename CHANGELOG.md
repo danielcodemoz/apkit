@@ -41,6 +41,37 @@ corta o que era pesado ou arriscado.
 - Testes de regressão dos fluxos essenciais (detectar telemóvel, instalar APK, abrir o ecrã pelo caminho por omissão, falha visível),
   auditoria que carrega em todos os botões e itens de menu, limites de memória, migração de definições e geometria.
 
+### Auditoria completa (restantes bugs corrigidos)
+- **Todos os formulários devolviam «cancelado»** (Adicionar app, Deep link/Intent, Abrir Activity, Idioma da app, Nova pasta, Colar texto,
+  Abrir link): o resultado era apagado ao carregar em OK. Corrigido.
+- **Argumentos sem escape no shell do telemóvel:** um deep link com `&`, uma Activity com `$`, `;`, aspas ou `?` perdiam-se. Agora todos os
+  argumentos e caminhos remotos são escapados.
+- `input text`: `%` escrevia `%25`; `%s` literal virava espaço. Corrigido.
+- **«Reinstalar» podia deixar a app desinstalada** se o APK estivesse ilegível: agora valida primeiro.
+- A fila de eventos parava enquanto um diálogo modal estava aberto (interruptor de permissões, logcat). Corrigido.
+- `config.json`: JSON que não é objecto, ficheiro com BOM (Bloco de Notas) ou estragado já não rebenta o arranque nem apaga as
+  definições (fica `config.json.bad`); apps duplicadas e `mirror_max_size` inválido tratados.
+- A captura de reserva já não cria `Transferências\APKit\_tmp`; «Estado da app» (TXT) já não congela a interface; ao fechar o APKit
+  páramos a gravação e o `getevent` das macros (processos órfãos); macros (Esc/X, BOM); colisões de nomes e nomes reservados do Windows
+  (`CON`, `NUL`…); caminho extraído em pacotes `.apks/.xapk/.apkm`; ligações simbólicas em Ficheiros; o gráfico de CPU nunca desenhava;
+  «Idioma da app: (sistema)» enviava argumento vazio; instalar APKs `testOnly` (`-t`) com mensagens claras para erros comuns do
+  Android 14+/OPPO; «task brought to the front» do `am start` conta como sucesso; PNG do registo com linhas gigantes (memória);
+  menus flutuantes e fila de pausa com limite; `apkit.log` com rotação e excepções registadas; pipes do logcat libertados.
+- Logcat: ao mudar de separador o fluxo recomeça de imediato (antes havia uma janela de até 3 s em que se perdiam linhas, p. ex. um crash).
+- Detalhe completo: `docs/AUDIT-CLAUDE.md`.
+
+### Não testado no telemóvel real (OPPO A40 / Windows)
+Tudo acima foi verificado só com um adb/scrcpy simulado (Ubuntu + Xvfb) e o CI (Ubuntu e Windows, incl. a compilação do .exe). **Não** foi
+testado no telemóvel real nem num Windows com ecrã:
+- Abrir o scrcpy real na janela própria no teu portátil e telemóvel (as opções são validadas contra o scrcpy real no CI, mas sem telemóvel ligado).
+- O modo «Incorporado (experimental)» com `SetParent` (Win32) e o recuo automático ao fim de 5 s.
+- Moldura/colunas e botões em ecrãs reais a 125/150 % (só simulado com escalas Xvfb 100/125/150 %).
+- Consumo real de CPU/RAM no Windows (números acima são de Xvfb com adb simulado).
+- Escape de argumentos pelo `adb.exe` → `sh` do ColorOS (deep link com `&`, Activity com `$`), `input text` com `%`, `cmd locale`, `cmd connectivity`,
+  `run-as` (cópia/restauro de dados), `pm clear --cache-only`, `pm uninstall -k`, `screenrecord` e o recuo `scrcpy --record`, formato real do
+  `dumpsys package`/`ls -la`, arrastar e largar (`tkinterdnd2`) com caminhos com acentos.
+Se algo falhar, usa **Definições › Diagnóstico** e envia o ZIP.
+
 ## [0.2.0] - 2026-12-02
 
 ### Novo

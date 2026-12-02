@@ -146,10 +146,11 @@ class ErrorsMixin:
         want = "I" if (self.page == "errors" and self.selected_entry()) else "W"
         if self.device_ready:
             if s is None or not s.alive or s.serial != self.adb.serial or s.level != want:
+                changed = bool(s and s.alive)  # só mudou o nível/telemóvel: recomeça já (sem janela em que se perdem linhas)
                 if s:
                     s.stop()
-                if time.time() - self._log_started < 3:
-                    return
+                if not changed and time.time() - self._log_started < 3:
+                    return  # fluxo morto: não reiniciar em ciclo apertado
                 self._log_started = time.time()
                 self.logstream = LogStream(self.adb, self._log_q, want)
         elif s:
