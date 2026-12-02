@@ -52,6 +52,24 @@ def pump(sec):
         time.sleep(0.03)
 
 
+def unpost(w):
+    import tkinter as tk
+    for c in w.winfo_children():
+        if isinstance(c, tk.Menu):
+            try:
+                c.unpost()
+            except tk.TclError:
+                pass
+        unpost(c)
+
+
+def shot_app(name):
+    unpost(app)
+    app.update()
+    x, y = app.winfo_rootx(), app.winfo_rooty()
+    ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).crop((x, y, x + app.winfo_width(), y + app.winfo_height())).save(OUT / ("%s_%s.png" % (name, THEME)))
+
+
 def snap(win, name):
     pump(0.5)
     win.update_idletasks()
@@ -68,6 +86,7 @@ pump(2.5)
 g = app._guide
 assert g is not None, "o guia devia abrir sozinho no primeiro arranque"
 snap(g, "g1_cabo")
+shot_app("primeiro_arranque_completo")
 PHONES.append(guide.UsbPhone("22d9", "CPH2669", "oppo"))
 for _ in range(60):
     if app._guide_state == "usb_no_debug":
@@ -115,6 +134,9 @@ snap(wz, "w2_ligar_resultado")
 wz.show(2)
 snap(wz, "w3_pronto")
 wz.close()
+g = app.guide_open(5)
+snap(g, "g6_pronto_semfios")
+g.close()
 
 # rede diferente
 ui_guide.wireless.local_ips = lambda: ["10.0.0.5"]
@@ -136,4 +158,8 @@ pump(2.0)
 pw.code.set("123456")
 snap(pw, "p2_formulario")
 pw.close()
+app.show_page("settings")
+pump(1.5)
+app.update()
+shot_app("definicoes")
 app._on_close()

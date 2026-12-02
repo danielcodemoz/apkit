@@ -128,7 +128,7 @@ def test_pair_wizard_opens_and_validates_code(tmp_path, monkeypatch):
 def test_settings_has_profiles_and_guide_buttons(tmp_path, monkeypatch):
     a = make_app(tmp_path, monkeypatch)
     try:
-        a.select_page("settings")
+        a.show_page("settings")
         pump(a, 0.5)
         assert a.cfg.mirror_profile == "equilibrado" and a.cfg.mirror_fps == 60
     finally:
