@@ -40,8 +40,7 @@ def app(tmp_path, monkeypatch):
     a = ui.App()
     yield a
     try:
-        a.shutdown_mirror()
-        a.destroy()
+        a._on_close()
     except Exception:
         pass
 

@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.2.1] - 2026-12-02
+
+Correcção de regressão: a v0.2.0 tinha problemas no telemóvel/Windows real (ecrã que não abria, «refresh» de segundo a segundo,
+consumo de memória, moldura do ecrã mal posicionada, botões sobrepostos). Esta versão volta ao caminho provado da v0.1 e
+corta o que era pesado ou arriscado.
+
+### Corrigido
+- **Ecrã que não abria.** Por omissão o «Abrir ecrã» volta a abrir o **scrcpy na sua própria janela** (opções curtas e simples,
+  como na v0.1). A incorporação (`SetParent`) passou a **opcional e experimental** (Definições › Ecrã do telemóvel); se falhar ou
+  demorar mais de 5 s, o APKit abre sozinho uma janela normal e avisa. O `adb`/`scrcpy` do sistema (PATH/WinGet) passam à frente
+  dos incluídos (evita dois servidores `adb` de versões diferentes a brigar); configurável. O estado do ecrã é sempre visível
+  na coluna (a abrir / aberto / falhou, com o motivo), o erro do scrcpy é mostrado num diálogo e guardado em
+  `%APPDATA%\APKit\logs\scrcpy.log`.
+- **«Refresh» a cada segundo / consumo.** O monitor lançava ~3 processos `adb` por segundo (`ps -A`+`pidof` a cada 1,2 s,
+  `dumpsys input`, `devices -l`, bateria/armazenamento/memória/pacotes) e **refazia toda a interface** em cada ciclo (a assinatura
+  de estado nunca era gravada). Agora só corre `adb devices` (3 s; 10 s minimizado), o resto só **com o separador visível** e a ritmos
+  lentos, e a interface só se actualiza quando algo muda. O processo da app passou a ser detectado por evento (`Start proc` no logcat).
+  O indicador «A correr» nunca funcionava: corrigido.
+- **Memória.** O registo do separador Erros nunca apagava linhas antigas depois de cheio (a caixa de texto crescia sem fim); a lista
+  de pausa, o terminal e o histórico passaram a ter limite; o logcat é filtrado na origem (avisos+erros; informação só no separador
+  Erros com app escolhida) e a fila é limitada.
+- **Layout.** Causas: (1) a linha por baixo de cada separador tinha largura 200 por omissão e alargava a barra de cima, empurrando e
+  sobrepondo «Ocultar ecrã», ajuda e definições; (2) todos os botões com texto tinham largura 28 (sobreposição de «Instalar» com
+  ▶ ■ ⋯); (3) o tamanho da janela era calculado em píxeis físicos e multiplicado outra vez pela escala do Windows (125/150 %), e o
+  tamanho mínimo 1000×640 não cabia em ecrãs de 1366 px a 150 %; (4) a coluna do ecrã tinha largura fixa. Agora: botões com largura
+  medida, barra de cima compacta em janelas estreitas (só ícones), cartões de apps que passam os botões para baixo, barras de
+  ferramentas que quebram linha, Definições numa coluna quando é estreito, coluna do ecrã a 30 % da janela (262–372),
+  janela sempre dentro do ecrã (mínimo 880×560). Verificado por um teste de geometria em 1024/1366/1920 com escalas 100/125/150 %.
+- Erros do Tk e das threads passam a ficar no registo rotativo `%APPDATA%\APKit\logs\apkit.log` (o .exe não tem consola).
+- Fechar o scrcpy já não bloqueia a interface até 3 s.
+
+### Novo
+- **Diagnóstico (ZIP)** (Definições e diálogo de erro do ecrã): registos, versões e origem do adb/scrcpy, `adb devices`, definições
+  e o último erro do scrcpy, em `Downloads\APKit\Diagnóstico\`.
+- **Funções experimentais** (Definições, desligado por omissão): macros, copiar/restaurar dados, rede e idioma por app, inspecção
+  de elementos, cor do pixel, copiar ecrã e ecrã inteiro do modo incorporado. Ainda não validadas num telemóvel real.
+- O CI corre o **scrcpy real** com as opções que o APKit gera (e um número de série falso) e falha se alguma opção for rejeitada.
+- Testes de regressão dos fluxos essenciais (detectar telemóvel, instalar APK, abrir o ecrã pelo caminho por omissão, falha visível),
+  auditoria que carrega em todos os botões e itens de menu, limites de memória, migração de definições e geometria.
+
 ## [0.2.0] - 2026-12-02
 
 ### Novo
