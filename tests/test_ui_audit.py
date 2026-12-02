@@ -237,10 +237,18 @@ def test_app_actions_smoke_without_callback_errors(app, monkeypatch, caplog, tmp
                app.export_status_txt, app.export_errors_png, lambda x: app.export_bundle(x)):
         fn(e)
         pump(app, 1.2)
-    pump(app, 4)
-    assert not [r for r in caplog.records if r.levelno >= logging.ERROR], [r.getMessage() for r in caplog.records]
-    # exportações criadas só agora, em Transferências\APKit\<app>
+    pump(app, 1)
+    # exportações criadas só agora, em Transferências\APKit\<app>; esperar por elas (em vez de um tempo fixo) evita falhas em CI lento
     out = tmp_path / "dl" / "APKit" / e.name
+
+    def _exports_ready():
+        files = [p for p in out.rglob("*") if p.is_file()]
+        got = {p.name.split("_")[0] for p in files}
+        return {"estado", "erros", "bugreport"} <= got and any(p.suffix == ".apk" for p in files)
+
+    wait_until(app, _exports_ready, 40)
+    pump(app, 1)
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR], [r.getMessage() for r in caplog.records]
     names = sorted(p.name.split("_")[0] for p in out.rglob("*") if p.is_file())
     assert "estado" in names and "erros" in names and "bugreport" in names and any(p.suffix == ".apk" for p in out.rglob("*"))
 

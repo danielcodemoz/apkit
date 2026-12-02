@@ -367,7 +367,7 @@ class ExamplesPanel:
         for w in (fr, l1, l2):
             w.bind("<Enter>", enter)
             w.bind("<Leave>", leave)
-            w.bind("<Button-1>", lambda e, c=cmd: self._pick(c))
+            w.bind("<Button-1>", lambda e=None, c=cmd: self._pick(c))
 
     def _pick(self, cmd: str):
         self.close()
