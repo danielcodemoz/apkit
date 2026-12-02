@@ -424,3 +424,28 @@ N.update({
     "preset.mobile": ("Só dados móveis", "Mobile data only"),
     "preset.offline": ("Sem rede (modo avião)", "Offline (airplane)"),
 })
+
+HELP_EXTRA = {
+    "pt": [
+        ("A gravação de vídeo falha (OPPO / Android 16)",
+         "O APKit tenta o screenrecord do telemóvel com vários tamanhos e pastas e, se falhar, grava com o scrcpy (.mkv). "
+         "Desbloqueia o telemóvel, fecha apps com conteúdo protegido e, nas Definições, escolhe o método «scrcpy». "
+         "A mensagem do erro diz o que o Android respondeu."),
+        ("O ecrã não fica dentro da janela do APKit",
+         "O scrcpy é incorporado com a API do Windows. Se abrir à parte, carrega em «Abrir ecrã» para tentar de novo. "
+         "Mesmo à parte funciona normalmente."),
+        ("Botão direito no ecrã",
+         "Abre o menu do APKit (captura, gravar, rodar, inspeccionar…). Nas Definições podes voltar ao comportamento do scrcpy (botão direito = Voltar)."),
+    ],
+    "en": [
+        ("Screen recording fails (OPPO / Android 16)",
+         "APKit tries the phone's screenrecord with several sizes and folders and, if that fails, records with scrcpy (.mkv). "
+         "Unlock the phone, close apps with protected content and, in Settings, pick the “scrcpy” method. "
+         "The error message says what Android answered."),
+        ("The screen is not inside the APKit window",
+         "scrcpy is embedded with the Windows API. If it opens separately, press “Open screen” to retry. "
+         "It works normally even when separate."),
+        ("Right-click on the screen",
+         "Opens APKit's menu (screenshot, record, rotate, inspect…). In Settings you can switch back to scrcpy's behaviour (right-click = Back)."),
+    ],
+}

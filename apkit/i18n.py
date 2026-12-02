@@ -307,7 +307,10 @@ HELP: dict[str, list[tuple[str, str]]] = {
 }
 
 
-from .i18n2 import N as _N  # noqa: E402
+from .i18n2 import HELP_EXTRA as _HE, N as _N  # noqa: E402
+
+for _l, _items in _HE.items():
+    HELP[_l].extend(_items)
 
 for _k, (_pt, _en) in _N.items():
     S.setdefault(_k, {"pt": _pt, "en": _en})

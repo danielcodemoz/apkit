@@ -56,6 +56,24 @@ def test_every_key_used_in_code_exists():
         assert "chk." + i in i18n.S
 
 
+def test_all_string_literals_that_look_like_keys_exist():
+    """Qualquer "prefixo.chave" no código cujo prefixo seja de i18n tem de existir (apanha chaves fora de T(...))."""
+    src = "\n".join(p.read_text(encoding="utf-8") for p in Path(i18n.__file__).parent.glob("*.py")
+                    if p.name not in ("i18n.py", "i18n2.py"))
+    prefixes = {k.split(".")[0] for k in i18n.S}
+    ignore = {"os.name", "os.path"}
+    bad = sorted(k for k in set(re.findall(r'"([a-z]+\.[a-z_0-9]+)"', src))
+                 if k.split(".")[0] in prefixes and k not in i18n.S and k not in ignore and not k.endswith("."))
+    assert not bad, bad
+
+
+def test_placeholders_match_between_languages():
+    for key, e in i18n.S.items():
+        pt, en = e.get("pt", ""), e.get("en", "")
+        assert set(re.findall(r"{(\w+)}", pt)) == set(re.findall(r"{(\w+)}", en)), key
+        assert pt and en, key
+
+
 def test_language_switch():
     i18n.set_lang("en")
     assert i18n.T("st.none") == "No phone"
