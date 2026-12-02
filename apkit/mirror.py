@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import os
 import random
 import subprocess
@@ -37,6 +38,19 @@ def _major(version: str) -> int:
         return int(version.split(".")[0])
     except (ValueError, IndexError):
         return 0
+
+
+TEXTURE_RE = re.compile(r"texture:?\s*(\d+)\s*x\s*(\d+)", re.I)
+
+
+def video_size_from_log(lines) -> tuple[int, int]:
+    """Última dimensão de vídeo anunciada pelo scrcpy no registo (função pura, testada)."""
+    size = (0, 0)
+    for ln in list(lines):
+        m = TEXTURE_RE.search(ln)
+        if m and int(m.group(1)) > 0 and int(m.group(2)) > 0:
+            size = (int(m.group(1)), int(m.group(2)))
+    return size
 
 
 def build_scrcpy_cmd(scrcpy: str, serial: str, title: str, opts: dict, width: int = 0, height: int = 0,
@@ -88,6 +102,8 @@ class MirrorSession:
     EMBED_TIMEOUT = 25.0  # a janela só aparece depois do 1.º vídeo; no 1.º uso o telemóvel pede autorização (demora)
     WINDOW_OK_AFTER = 1.5
     REATTACH_TIMEOUT = 4.0
+    READY_MAX = 3.0  # a janela só é incorporada depois de o scrcpy desenhar o 1.º vídeo (no máximo, tanto tempo)
+    SETTLE = 0.35  # e de a janela estar estável este tempo (reparent a meio da criação do SDL fazia o scrcpy sair)
 
     def __init__(self, serial: str, adb_path: str | None, host, opts: dict, mode: str = "window",
                  log_path=None, title: str = "", friendly_title: str = "") -> None:
@@ -126,6 +142,10 @@ class MirrorSession:
         self.log_path = log_path
         self._logf = None
         self.version = ""
+        self._win_seen = 0.0  # quando a janela do scrcpy foi vista pela 1.ª vez
+        self._gate_logged = False
+        self.user_stopped = False  # fechada pelo utilizador (nunca é um erro)
+        self.exit_after = 0.0  # segundos entre o arranque e a saída do processo
 
     # -- ciclo de vida ---------------------------------------------------------
     def _launch(self, embedded: bool) -> None:
@@ -190,6 +210,17 @@ class MirrorSession:
         except Exception:
             pass
 
+    def video_size(self) -> tuple[int, int]:
+        """Tamanho real do vídeo, lido do registo do scrcpy («Initial texture: 720x1612» / «Texture: ...»); (0, 0) se ainda não há."""
+        return video_size_from_log(self.out)
+
+    def first_frame_drawn(self) -> bool:
+        return self.video_size()[0] > 0
+
+    def error_lines(self) -> list[str]:
+        """Linhas de erro do scrcpy (ERROR/FATAL/exception), para decidir se há uma mensagem útil a mostrar."""
+        return [ln for ln in self.out if re.search(r"\b(ERROR|FATAL)\b|exception|failed", ln, re.I)]
+
     @property
     def alive(self) -> bool:
         if self.method == "capture" and self.capture is not None:
@@ -249,6 +280,9 @@ class MirrorSession:
         cw, ch = self.win.client_size(info.hwnd)
         if cw > 0 and ch > 0:
             self.aspect = (cw, ch)
+        vw, vh = self.video_size()
+        if vw > 0:
+            self.aspect = (vw, vh)  # a proporção exacta do vídeo (sem barras pretas dentro da janela)
         host = self._host_hwnd()
         self._root = self.win.root_of(host) if host else 0
         log.info("mirror: janela do scrcpy encontrada: %s | anfitrião=%#x raiz=%#x | %s", self.win.snapshot(info.hwnd), host,
@@ -349,11 +383,13 @@ class MirrorSession:
             return self.state  # sem processo do scrcpy: o UI desenha as capturas
         if self.proc is not None and self.proc.poll() is not None:
             self.returncode = self.proc.returncode
+            self.exit_after = time.time() - self.t0
             self.state = "exited"
             self.hwnd = 0
             time.sleep(0.05)  # deixa a thread de leitura despejar as últimas linhas (a mensagem de erro)
-            self._log("scrcpy terminou com o código %s" % self.returncode)
-            log.info("mirror: scrcpy terminou com o código %s", self.returncode)
+            self._log("scrcpy terminou com o código %s após %.1f s (estado anterior: %s, método: %s)" % (
+                self.returncode, self.exit_after, self.state, self.method or "-"))
+            log.info("mirror: scrcpy terminou com o código %s após %.1f s", self.returncode, self.exit_after)
             self._close_log()
             return self.state
         embedded_launch = "--window-borderless" in self.cmd
@@ -366,6 +402,14 @@ class MirrorSession:
             else:
                 info = self.win.find_scrcpy(self.title, self.proc.pid if self.proc else 0)
                 if info:
+                    now = time.time()
+                    self._win_seen = self._win_seen or now
+                    waited = now - self._win_seen
+                    if self.out and waited < self.READY_MAX and (not self.first_frame_drawn() or waited < self.SETTLE):
+                        if not self._gate_logged:  # corrida da 1.ª abertura: não mexer na janela antes de o scrcpy estar pronto
+                            self._gate_logged = True
+                            self._log("a janela do scrcpy já existe; a esperar pelo 1.º vídeo antes de a incorporar")
+                        return self.state
                     self._begin(info)
                 elif time.time() - self.t0 > self.EMBED_TIMEOUT:
                     self._rec("scrcpy", False, "a janela do scrcpy não apareceu em %.0f s" % self.EMBED_TIMEOUT)
@@ -391,6 +435,10 @@ class MirrorSession:
             elif now - self._lost_at > self.REATTACH_TIMEOUT:
                 self._fall_back_to_window("a janela incorporada desapareceu")
             return
+        vw, vh = self.video_size()  # rodar o telemóvel: o scrcpy anuncia a nova dimensão do vídeo
+        if vw > 0 and self.aspect[0] > 0 and abs(vw * self.aspect[1] - vh * self.aspect[0]) > 0.02 * vw * self.aspect[1]:
+            self.aspect = (vw, vh)
+            self.aspect_changed = True
         m = self.method
         if m == "overlay":
             ok, why = self.win.overlay_ok(self.hwnd)
@@ -496,6 +544,19 @@ class MirrorSession:
         self.sync(self.visible, force=True)
         return True
 
+    def hide_for_overlay(self) -> bool:
+        """Só os métodos em que a janela do scrcpy é irmã/dona (não filha do frame) precisam de se esconder atrás de diálogos."""
+        return self.method in ("overlay", "setparent_root")
+
+    def refresh(self) -> None:
+        """Repõe a janela no sítio e obriga-a a repintar (mudança de página, fecho de um diálogo, tema, restaurar da janela)."""
+        if self.state != "embedded" or not self.hwnd or self.method == "capture":
+            return
+        self._ov_shown = None
+        self.sync(self.visible, force=True)
+        if self.visible:
+            self.win.redraw(self.hwnd)
+
     def focus(self) -> None:
         if self.state == "embedded" and self.hwnd:
             self.win.focus(self.hwnd)
@@ -503,6 +564,7 @@ class MirrorSession:
     def stop(self) -> None:
         """Termina o scrcpy sem bloquear a interface (o kill, se for preciso, corre noutra thread)."""
         proc = self.proc
+        self.user_stopped = True
         try:
             if self.capture is not None:
                 self.capture.stop()

@@ -41,6 +41,7 @@ SETTING_DEFAULTS: dict = {
     "experimental": False,        # mostra as funções experimentais (macros, cópia de dados, rede/idioma por app, inspecção…)
     "tools_prefer": "system",     # system (PATH/WinGet primeiro, como na v0.1) | bundled
     "show_noise": False,          # Erros: mostrar também o ruído do sistema (por omissão fica escondido)
+    "mirror_col_pct": 0,          # largura da coluna do ecrã em % da janela (0 = predefinição 42 %; arrastar o divisor guarda aqui)
     "mirror_visible": True,
     "mirror_auto_open": True,     # abre (e volta a incorporar) o ecrã ao ligar o telemóvel
     "mirror_max_size": 1024,
@@ -89,6 +90,7 @@ class Config:
     mirror_embed_method: str = "auto"
     experimental: bool = False
     tools_prefer: str = "system"
+    mirror_col_pct: int = 0
     mirror_visible: bool = True
     mirror_auto_open: bool = True
     show_noise: bool = False
@@ -163,6 +165,8 @@ class Config:
         if c.theme != "system" and c.theme not in _theme_names():
             c.theme = "dark"
         c.log_max_lines = max(500, min(c.log_max_lines, 50000))
+        if c.mirror_col_pct and not 25 <= c.mirror_col_pct <= 65:
+            c.mirror_col_pct = 0
         if int(d.get("schema", 1) or 1) < 3:  # definições da v0.2.0: volta ao caminho seguro do espelho
             c.mirror_mode, c.mirror_auto_open, c.mirror_visible, c.experimental = "window", False, True, False
             c.right_click = "menu"
