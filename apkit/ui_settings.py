@@ -12,7 +12,7 @@ import customtkinter as ctk
 from . import __version__, config as cfgmod, dialogs, diagnostics, icons, paths, tools, update
 from . import theme as th
 from .i18n import T, get_lang, set_lang
-from .widgets import F, btn, card, entry, label, option, segmented, separator, switch, tip
+from .widgets import F, PageHeader, btn, card, entry, label, option, segmented, separator, switch, tip
 
 log = logging.getLogger("apkit")
 
@@ -25,17 +25,10 @@ class SettingsMixin:
     def build_page_settings(self, f):
         f.columnconfigure(0, weight=1)
         f.rowconfigure(1, weight=1)
-        head = ctk.CTkFrame(f, fg_color="transparent")
-        head.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 6))
-        head.columnconfigure(0, weight=1)
-        t = ctk.CTkFrame(head, fg_color="transparent")
-        t.grid(row=0, column=0, sticky="w")
-        label(t, T("nav.settings"), 24, "bold").pack(anchor="w")
-        label(t, T("set.subtitle", path=str(paths.appdata())), 13, color=th.MUTED).pack(anchor="w")
-        bt = ctk.CTkFrame(head, fg_color="transparent")
-        bt.grid(row=0, column=1, sticky="e")
-        btn(bt, T("set.about"), self.about_dialog, "secondary", "info", height=36).pack(side="left", padx=4)
-        btn(bt, T("set.reset"), self.reset_settings_ui, "danger", "undo", height=36).pack(side="left", padx=4)
+        hd = PageHeader(f, T("nav.settings"), T("set.subtitle", path=str(paths.appdata())))
+        hd.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 8))
+        hd.add(btn(hd.actions, T("set.about"), self.about_dialog, "secondary", "info", height=th.H_MD))
+        hd.add(btn(hd.actions, T("set.reset"), self.reset_settings_ui, "danger", "undo", height=th.H_MD))
         sc = ctk.CTkScrollableFrame(f, fg_color="transparent", corner_radius=0)
         sc.grid(row=1, column=0, sticky="nsew", padx=(th.PAD - 6, th.PAD - 14), pady=(0, 8))
         sc.columnconfigure((0, 1), weight=1, uniform="s")

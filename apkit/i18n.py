@@ -126,7 +126,7 @@ S: dict[str, dict[str, str]] = {
     "msg.need_phone": {"pt": "Liga o telemóvel primeiro (cabo USB e Depuração USB).",
                        "en": "Connect the phone first (USB cable and USB debugging)."},
     "msg.refreshing": {"pt": "A actualizar…", "en": "Refreshing…"},
-    "msg.installed": {"pt": "{name} {v} instalada no telemóvel.", "en": "{name} {v} installed on the phone."},
+    "msg.installed": {"pt": "Instalado com sucesso: {name} {v}", "en": "Installed successfully: {name} {v}"},
     "msg.opened": {"pt": "{name} aberta.", "en": "{name} opened."},
     "msg.stopped": {"pt": "{name} parada.", "en": "{name} stopped."},
     "msg.cleared": {"pt": "Dados de {name} limpos.", "en": "{name} data cleared."},

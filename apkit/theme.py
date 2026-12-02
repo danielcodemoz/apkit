@@ -11,9 +11,13 @@ import customtkinter as ctk
 
 FONT = "Segoe UI" if os.name == "nt" else None
 
-PAD = 20
-GAP = 10
+# Grelha de espaçamento e alturas (todas as páginas usam estes valores): 4 / 8 / 12 / 16 / 20
+PAD = 20          # margem lateral das páginas
+GAP = 8           # espaço entre controlos vizinhos
+CARD_PAD = 16     # margem interior dos cartões
 RADIUS = 10
+H_TINY, H_SM, H_MD, H_LG = 24, 30, 36, 40   # alturas de controlos: ligação, compacto, normal (botões/campos/menus), destaque
+ICON = 17         # tamanho dos ícones nos botões
 
 # nome -> (rótulo PT, rótulo EN, base, paleta). Amarelo só em avisos/estrela dos favoritos.
 THEMES: dict[str, dict] = {

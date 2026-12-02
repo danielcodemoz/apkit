@@ -12,7 +12,7 @@ import customtkinter as ctk
 from . import dialogs, exports, icons, macros, parsers, paths
 from . import theme as th
 from .i18n import T
-from .widgets import F, Flow, Sparkline, btn, card, chip, entry, label, option, popup_below, separator, switch, tip
+from .widgets import F, Flow, PageHeader, Sparkline, btn, card, chip, entry, label, option, popup_below, separator, switch, tip
 
 log = logging.getLogger("apkit")
 
@@ -36,20 +36,12 @@ class DeviceMixin:
     def build_page_device(self, f):
         f.columnconfigure(0, weight=1)
         f.rowconfigure(1, weight=1)
-        head = ctk.CTkFrame(f, fg_color="transparent")
-        head.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 6))
-        head.columnconfigure(0, weight=1)
-        t = ctk.CTkFrame(head, fg_color="transparent")
-        t.grid(row=0, column=0, sticky="w")
-        label(t, T("dev.title"), 24, "bold").pack(anchor="w")
-        self.dev_sub = label(t, "", 13, color=th.MUTED)
-        self.dev_sub.pack(anchor="w")
-        bt = ctk.CTkFrame(head, fg_color="transparent")
-        bt.grid(row=0, column=1, sticky="e")
-        self.dev_pick_btn = btn(bt, T("dev.switch"), self.pick_device_menu, "secondary", "phone", height=36)
-        self.dev_pick_btn.pack(side="left", padx=4)
-        btn(bt, T("dev.wireless"), self.wireless_dialog, "secondary", "wifi", height=36).pack(side="left", padx=4)
-        btn(bt, T("dev.bundle"), lambda: self.export_bundle(self.selected_entry()), "secondary", "box", height=36).pack(side="left", padx=4)
+        hd = PageHeader(f, T("dev.title"), "")
+        hd.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 8))
+        self.dev_sub = hd.sub
+        self.dev_pick_btn = hd.add(btn(hd.actions, T("dev.switch"), self.pick_device_menu, "secondary", "phone", height=th.H_MD))
+        hd.add(btn(hd.actions, T("dev.wireless"), self.wireless_dialog, "secondary", "wifi", height=th.H_MD))
+        hd.add(btn(hd.actions, T("dev.bundle"), lambda: self.export_bundle(self.selected_entry()), "secondary", "box", height=th.H_MD))
 
         sc = ctk.CTkScrollableFrame(f, fg_color="transparent", corner_radius=0)
         sc.grid(row=1, column=0, sticky="nsew", padx=(th.PAD - 6, th.PAD - 14), pady=(0, 8))

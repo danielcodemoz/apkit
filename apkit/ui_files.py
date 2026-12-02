@@ -13,7 +13,7 @@ from . import icons, parsers, paths
 from . import theme as th
 from .adbclient import AdbError
 from .i18n import T
-from .widgets import F, PopupMenu, autowrap, btn, entry, label, option, tip
+from .widgets import F, PageHeader, PopupMenu, autowrap, btn, entry, label, option, tip
 
 log = logging.getLogger("apkit")
 
@@ -33,21 +33,12 @@ class FilesMixin:
     def build_page_files(self, f):
         f.columnconfigure(0, weight=1)
         f.rowconfigure(3, weight=1)
-        head = ctk.CTkFrame(f, fg_color="transparent")
-        head.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 6))
-        head.columnconfigure(0, weight=1)
-        t = ctk.CTkFrame(head, fg_color="transparent")
-        t.grid(row=0, column=0, sticky="w")
-        label(t, T("files.title"), 24, "bold").pack(anchor="w")
-        sub = label(t, T("files.subtitle"), 13, color=th.MUTED)
-        sub.pack(anchor="w")
-        bt = ctk.CTkFrame(head, fg_color="transparent")
-        bt.grid(row=0, column=1, sticky="e")
-        autowrap(sub, head, bt)
-        btn(bt, T("files.push"), self.files_push_pick, "primary", "upload", height=36).pack(side="left", padx=3)
-        btn(bt, T("files.pull"), self.files_pull, "secondary", "download", height=36).pack(side="left", padx=3)
-        btn(bt, T("files.mkdir"), self.files_mkdir, "secondary", "folder_open", height=36).pack(side="left", padx=3)
-        btn(bt, T("files.delete"), self.files_delete, "danger", "trash", height=36).pack(side="left", padx=3)
+        hd = PageHeader(f, T("files.title"), T("files.subtitle"))
+        hd.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 8))
+        hd.add(btn(hd.actions, T("files.push"), self.files_push_pick, "primary", "upload", height=th.H_MD))
+        hd.add(btn(hd.actions, T("files.pull"), self.files_pull, "secondary", "download", height=th.H_MD))
+        hd.add(btn(hd.actions, T("files.mkdir"), self.files_mkdir, "secondary", "folder_open", height=th.H_MD))
+        hd.add(btn(hd.actions, T("files.delete"), self.files_delete, "danger", "trash", height=th.H_MD))
 
         nav = ctk.CTkFrame(f, fg_color="transparent")
         nav.grid(row=1, column=0, sticky="ew", padx=th.PAD, pady=(0, 6))

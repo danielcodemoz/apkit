@@ -25,8 +25,14 @@ def card(parent, **kw):
     return ctk.CTkFrame(parent, **kw)
 
 
+def snap_height(h: int) -> int:
+    """Todas as alturas de botões caem em 4 valores (24/30/36/40): linhas de controlos alinhadas em todos os separadores."""
+    return th.H_TINY if h <= 26 else th.H_SM if h <= 32 else th.H_MD if h <= 38 else th.H_LG
+
+
 def btn(parent, text="", command=None, kind="secondary", icon=None, width=None, height=34, size=13, **kw):
     """Botão com ícone. kind: primary | secondary | ghost | danger | tool (só ícone)."""
+    height = snap_height(height)
     ic_col = {"primary": "on_accent", "danger": "err"}.get(kind, "text")
     styles = {
         "primary": dict(fg_color=th.accent(), hover_color=th.accent_hover(), text_color=th.on_accent(), border_width=0),
@@ -74,14 +80,14 @@ def switch(parent, text, variable, command=None, **kw):
 
 
 def entry(parent, **kw):
-    kw.setdefault("height", 34)
+    kw.setdefault("height", th.H_MD)
     kw.setdefault("corner_radius", 8)
     return ctk.CTkEntry(parent, font=F(13), fg_color=th.SURFACE2, border_color=th.BORDER, text_color=th.TEXT,
                         placeholder_text_color=th.FAINT, **kw)
 
 
 def option(parent, values, variable=None, command=None, width=150, **kw):
-    return ctk.CTkOptionMenu(parent, values=values, variable=variable, command=command, width=width, height=32,
+    return ctk.CTkOptionMenu(parent, values=values, variable=variable, command=command, width=width, height=th.H_MD,
                              corner_radius=8, font=F(13), dropdown_font=F(13), fg_color=th.SURFACE2,
                              button_color=th.RAISED, button_hover_color=th.BORDER, text_color=th.TEXT,
                              dropdown_fg_color=th.SURFACE, dropdown_text_color=th.TEXT,
@@ -92,7 +98,7 @@ def segmented(parent, values, variable=None, command=None, **kw):
     return ctk.CTkSegmentedButton(parent, values=values, variable=variable, command=command, font=F(12),
                                   fg_color=th.SURFACE2, selected_color=th.accent(), selected_hover_color=th.accent_hover(),
                                   unselected_color=th.SURFACE2, unselected_hover_color=th.RAISED,
-                                  text_color=th.TEXT, corner_radius=8, height=30, **kw)
+                                  text_color=th.TEXT, corner_radius=8, height=th.H_MD, **kw)
 
 
 def separator(parent, vertical=False):
@@ -426,7 +432,8 @@ class Flow(ctk.CTkFrame):
             self._sig = sig
             sc = self._get_widget_scaling() or 1.0
             gap = int(self.gap * sc)
-            x = y = rowh = 0
+            rows: list[list] = [[]]  # [(widget, x, rw, rh)]
+            x = 0
             for w in self.items:
                 if w.winfo_reqwidth() > width and isinstance(w, ctk.CTkButton) and not getattr(w, "_wrapped", False):
                     # botão mais largo que a linha: o texto passa para duas linhas em vez de ser cortado
@@ -438,11 +445,76 @@ class Flow(ctk.CTkFrame):
                         pass
                 rw, rh = w.winfo_reqwidth(), w.winfo_reqheight()
                 if x > 0 and x + rw > width:
-                    x, y, rowh = 0, y + rowh + gap // 2 + 2, 0
-                w.place(x=x / sc, y=y / sc)  # o CTk volta a multiplicar pela escala
+                    rows.append([])
+                    x = 0
+                rows[-1].append((w, x, rw, rh))
                 x += rw + gap
-                rowh = max(rowh, rh)
+            y = 0
+            for i, row in enumerate(rows):
+                rowh = max(rh for _, _, _, rh in row)
+                for w, wx, rw, rh in row:  # centrados na vertical dentro da linha (interruptor, campos e botões alinhados)
+                    w.place(x=wx / sc, y=(y + (rowh - rh) // 2) / sc)  # o CTk volta a multiplicar pela escala
+                y += rowh + (gap // 2 + 2 if i < len(rows) - 1 else 0)
+            rowh = 0
             self.configure(height=int((y + rowh) / sc) + 2)
+        except tk.TclError:
+            pass
+
+
+class PageHeader(ctk.CTkFrame):
+    """Cabeçalho igual em todos os separadores: título + subtítulo à esquerda e acções à direita. Se não couberem
+    na mesma linha, as acções passam para uma 2.ª linha alinhada à esquerda (e quebram, se for preciso) e o
+    subtítulo ocupa a largura toda: nunca há sobreposição, em qualquer largura ou escala."""
+
+    def __init__(self, master, title: str, subtitle: str = "", **kw):
+        super().__init__(master, fg_color="transparent", **kw)
+        self.columnconfigure(0, weight=1)
+        self.titles = ctk.CTkFrame(self, fg_color="transparent")
+        self.titles.grid(row=0, column=0, sticky="w")
+        self.title_lbl = label(self.titles, title, 24, "bold")
+        self.title_lbl.pack(anchor="w")
+        self.sub = label(self.titles, subtitle, 13, color=th.MUTED, justify="left")
+        self.sub.pack(anchor="w")
+        self.actions = Flow(self, gap=th.GAP)
+        self._wide: bool | None = None
+        self._sig = None
+        self._job = None
+        self.bind("<Configure>", self._soon)
+
+    def add(self, w):
+        self.actions.add(w)
+        self._soon()
+        return w
+
+    def _soon(self, _e=None):
+        if self._job is None:
+            self._job = self.after_idle(self.relayout)
+
+    def relayout(self):
+        self._job = None
+        try:
+            width = self.winfo_width()
+            items = self.actions.items
+            if width <= 1:
+                return
+            sc = self._get_widget_scaling() or 1.0
+            nat = sum(w.winfo_reqwidth() for w in items) + int(th.GAP * sc) * max(len(items) - 1, 0)
+            sig = (width, nat, self.title_lbl.winfo_reqwidth())
+            if sig == self._sig:
+                return
+            self._sig = sig
+            wide = not items or (self.title_lbl.winfo_reqwidth() + nat + int(32 * sc) <= width)
+            avail = (width - (nat + int(24 * sc) if wide and items else 0)) / sc
+            self.sub.configure(wraplength=max(int(avail) - 4, 160))
+            if not items:
+                return
+            if wide:
+                self.actions.configure(width=int(nat / sc) + 2)
+                self.actions.grid(row=0, column=1, sticky="e", pady=0)
+            else:
+                self.actions.configure(width=int(width / sc))
+                self.actions.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+            self._wide = wide
         except tk.TclError:
             pass
 

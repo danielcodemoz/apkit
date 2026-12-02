@@ -15,7 +15,7 @@ from . import theme as th
 from .adbclient import LogStream
 from .i18n import T
 from .parsers import LEVEL_ORDER
-from .widgets import F, Flow, PopupMenu, btn, chip, entry, label, option, popup_below, segmented, switch, tip
+from .widgets import F, Flow, PageHeader, PopupMenu, btn, chip, entry, label, option, popup_below, segmented, switch, tip
 
 log = logging.getLogger("apkit")
 
@@ -48,18 +48,13 @@ class ErrorsMixin:
     def build_page_errors(self, f):
         f.columnconfigure(0, weight=1)
         f.rowconfigure(2, weight=1)
-        head = ctk.CTkFrame(f, fg_color="transparent")
-        head.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 6))
-        head.columnconfigure(0, weight=1)
-        t = ctk.CTkFrame(head, fg_color="transparent")
-        t.grid(row=0, column=0, sticky="w")
-        self.err_title = label(t, "", 24, "bold")
-        self.err_title.pack(anchor="w")
-        self.err_counts = label(t, "", 13, color=th.MUTED)
-        self.err_counts.pack(anchor="w")
-        self.view_seg = segmented(head, [T("tab.errors"), T("tab.checklist")], command=self.on_err_view)
+        hd = PageHeader(f, "", "")
+        hd.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 8))
+        self.err_title = hd.title_lbl
+        self.err_counts = hd.sub
+        self.view_seg = segmented(hd.actions, [T("tab.errors"), T("tab.checklist")], command=self.on_err_view)
         self.view_seg.set(T("tab.errors") if self.err_view == "log" else T("tab.checklist"))
-        self.view_seg.grid(row=0, column=1, sticky="e")
+        hd.add(self.view_seg)
 
         # barra de ferramentas do registo
         self.log_tools = Flow(f)

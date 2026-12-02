@@ -329,6 +329,8 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             bottom = ctk.CTkFrame(self, fg_color=th.BAR, corner_radius=0, height=30)
             bottom.grid(row=2, column=0, sticky="ew")
             bottom.grid_propagate(False)
+            self.act_lbl = ctk.CTkLabel(bottom, text="", font=F(12), text_color=th.accent(), anchor="w")
+            self.act_lbl.pack(side="left", padx=(16, 0))
             self.msg = ctk.CTkLabel(bottom, text="", font=F(12), text_color=th.TEXT, anchor="w")
             self.msg.pack(side="left", padx=16)
             ctk.CTkLabel(bottom, text="APKit %s" % __version__, font=F(11), text_color=th.FAINT).pack(side="right", padx=16)

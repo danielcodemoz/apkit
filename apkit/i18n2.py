@@ -205,6 +205,10 @@ N.update({
     # --- mensagens
     "msg.backing_up": ("A copiar dados da app…", "Backing up app data…"),
     "msg.backup_fail": ("Não consegui copiar os dados. Só apps de depuração permitem isto.", "Could not back up the data. Only debuggable apps allow this."),
+    "btn.installing": ("A instalar…", "Installing…"),
+    "msg.batch_prog": ("A instalar {i}/{n}: {name}", "Installing {i}/{n}: {name}"),
+    "msg.installing_file": ("A instalar {name}…", "Installing {name}…"),
+    "msg.install_failed_short": ("Falhou a instalação de {name}: {why}", "Installing {name} failed: {why}"),
     "msg.batch_done": ("{ok} de {n} APKs instalados.", "{ok} of {n} APKs installed."),
     "msg.batch_start": ("A instalar {n} APKs…", "Installing {n} APKs…"),
     "msg.bundle_fail": ("Não foi possível criar o relatório: {err}", "Could not create the bundle: {err}"),
