@@ -1,0 +1,30 @@
+Activity Resolver Table:
+  Non-Data Actions:
+      android.intent.action.MAIN:
+        1a2b3c com.statusgo.app.debug/com.statusgo.app.MainActivity filter 9z8y7x
+Packages:
+  Package [com.statusgo.app.debug] (aa11bb):
+    userId=10234
+    pkg=Package{cc22 com.statusgo.app.debug}
+    codePath=/data/app/~~abc==/com.statusgo.app.debug-xyz==
+    primaryCpuAbi=arm64-v8a
+    versionCode=3 minSdk=26 targetSdk=36
+    versionName=1.1.0-debug
+    flags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA ]
+    firstInstallTime=2026-12-02 11:13:16
+    lastUpdateTime=2026-12-02 11:20:00
+    installerPackageName=null
+    requested permissions:
+      android.permission.INTERNET
+      android.permission.CAMERA
+      android.permission.POST_NOTIFICATIONS
+    install permissions:
+      android.permission.INTERNET: granted=true
+    User 0: ceDataInode=1234 installed=true hidden=false suspended=false stopped=false notLaunched=false
+      gids=[3003]
+      runtime permissions:
+        android.permission.CAMERA: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.POST_NOTIFICATIONS: granted=true, flags=[ USER_SET]
+Hidden system packages:
+  Package [com.other] (1234):
+    versionCode=1 minSdk=1

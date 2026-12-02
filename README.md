@@ -1,67 +1,97 @@
 # APKit
 
-**Testar APKs Android no telemóvel real, sem linhas de comandos.** O APKit é uma aplicação portátil para Windows
-(um único `.exe`, sem instalador e sem direitos de administrador) que usa o `adb` e o `scrcpy` por baixo e mostra tudo
-numa janela simples: estado do telemóvel, as tuas apps em cartões, erros em directo, capturas e vídeos.
+**Testar apps Android no telemóvel real, sem linhas de comandos.** O APKit é uma aplicação portátil para Windows
+(`APKit.exe`, sem instalador e sem direitos de administrador) que usa o `adb` e o `scrcpy` por baixo. A janela abre
+**maximizada**, depois de um ecrã de arranque animado, com separadores em cima (**Dispositivo · Apps · Erros · Ficheiros**
+e a roda das **Definições**) e, à direita, o **ecrã do telemóvel incorporado** que podes mostrar ou ocultar.
+
+> v0.2.0 · [CHANGELOG](CHANGELOG.md) · scrcpy 5.0.1 (Genymobile, Apache-2.0) e adb vêm **incluídos** no zip.
 
 ## Como usar (português)
 
-1. **Pré-requisitos (uma só vez)**
-   - Instala o scrcpy, que já traz o adb: abre o PowerShell e corre `winget install Genymobile.scrcpy`.
-   - No telemóvel, activa a **Depuração USB** (Definições → Sobre o dispositivo → toca 7 vezes em «Número de compilação»;
-     depois Definições adicionais → Opções de programador → Depuração USB).
-   - Em telemóveis OPPO/ColorOS, liga também **«Instalar via USB»** nas Opções de programador.
-2. **Abrir o APKit**: descarrega `APKit-windows-x64.zip` (separador *Releases* ou o artefacto do GitHub Actions), extrai e
-   faz **duplo clique** em `APKit.exe`. Abre-o como utilizador normal, **não** como administrador.
-3. **Ligar o telemóvel** por USB. A barra de cima fica **verde** («OPPO A40 ligado»). Se estiver **vermelha** («Sem
-   telemóvel») ou **laranja** («por autorizar»), lê a dica que aparece por baixo ou carrega em **Ajuda**.
-4. **Instalar um APK**: arrasta um ficheiro `.apk` para a janela (funciona com vários de uma vez), ou usa **Escolher APK…**,
-   ou o botão **Instalar** do cartão da app. O APKit lê o pacote e a versão do próprio APK e adiciona a app à lista se for nova.
-   - Se aparecer `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, o APKit oferece «Desinstalar e instalar» (apaga os dados da app).
-   - Para instalar uma versão mais antiga marca «Permitir instalar versão mais antiga (-d)».
-5. **Cartões das apps**: mostram a versão no telemóvel e a do APK, com os botões **Instalar**, **Abrir**, **Parar**,
-   **Limpar dados** e **Desinstalar**. Clica num cartão para o seleccionar (contorno amarelo). **+ Adicionar app** e **✕**
-   mudam a lista (nome + pacote + caminho do APK opcional).
-6. **Erros em directo** (painel da direita): mostra só os erros e as falhas (`FATAL EXCEPTION`, ANR) da app seleccionada.
-   **Limpar**, **Pausar** e **Guardar relatório** (texto UTF-8 com dados do telemóvel, versão da app, hora e o log) em
-   `%USERPROFILE%\APK-teste\relatorios`.
-7. **Ver ecrã**: abre o telemóvel numa janela do scrcpy (janela pequena, manter acordado, desligar o ecrã: opções por baixo da barra).
-8. **Captura de ecrã** e **Gravar vídeo**: guardam em `%USERPROFILE%\APK-teste\capturas` e `...\videos` (vídeo até 3 minutos;
-   carrega em «Parar» para guardar mais cedo).
-9. **Lista de verificação**: separador ao lado de *Erros*. Uma lista por app **e versão** (abre sem falhar, textos PT/EN,
-   rodar o ecrã, sem rede, botão voltar, permissões), guardada em `%APPDATA%\APKit`. Podes acrescentar os teus itens.
-10. **PT | EN**: troca o idioma da interface a qualquer momento. **Ajuda** explica os erros mais comuns.
+1. **Telemóvel (uma só vez):** Definições → Sobre o telemóvel → toca 7× em «Número de compilação»; depois Opções de
+   programador → **Depuração USB**. Em OPPO/ColorOS liga também **«Instalar via USB»**.
+2. **Abrir o APKit:** extrai `APKit-windows-x64.zip` (deixa a pasta `scrcpy` ao lado do `.exe`) e faz duplo clique em `APKit.exe`.
+   Não precisa do scrcpy instalado; se a pasta faltar, o APKit procura `adb`/`scrcpy` no PATH e na pasta do WinGet
+   (`winget install Genymobile.scrcpy`).
+3. **Ligar por USB.** O chip no topo diz «OPPO A40 ligado» (ou «por autorizar» / «sem telemóvel» com uma dica).
+4. **Apps:** arrasta `.apk`, `.apks`, `.xapk` ou `.apkm` (um ou vários) para a janela ou para o ecrã do telemóvel. Cada cartão
+   tem Instalar, Abrir, Parar e **⋯ Mais**: forçar paragem, limpar cache/dados, informação (versão, permissões, tamanho,
+   data de instalação, SDK alvo), gerir permissões, abrir link/deep link ou uma Activity, idioma da app, bloquear/permitir rede,
+   exportar APK, copiar/restaurar dados (apps de depuração), memória usada, desinstalar mantendo dados, reinstalar e favoritos.
+5. **Erros:** erros e falhas em directo da app escolhida, com pesquisa, filtro por etiqueta/nível, copiar linhas, N linhas
+   guardadas, **Exportar** (TXT, PNG, ZIP completo) e **Lista de verificação** por app e versão.
+6. **Dispositivo:** informação do telemóvel, bateria/armazenamento/RAM/CPU em directo (gráficos), atalhos rápidos (Wi-Fi, dados,
+   modo avião, modo escuro, mostrar toques, manter acordado, rotação), testes de letra/densidade e predefinições, abrir link,
+   escrever texto, macros de toques, terminal (`adb shell`), emparelhamento **Wi-Fi** e relatório de erros em ZIP.
+7. **Ficheiros:** navegador do armazenamento do telemóvel com enviar/guardar/apagar/nova pasta e arrastar e largar.
+8. **Ecrã do telemóvel (coluna da direita):** rato = toque (clique, arrastar, deslizar, toque longo, roda), **botão do meio =
+   Início**, teclado e **área de transferência** sincronizados, largar `.apk` instala e outros ficheiros vão para `/sdcard/Download`.
+   **Botão direito = menu** (Voltar, Início, Recentes, Captura, Gravar, Copiar ecrã, Rodar, Ligar/desligar ecrã, Bloquear,
+   Notificações, Definições rápidas, Colar texto, Abrir link, Inspeccionar elemento, Copiar cor/coordenadas, Mostrar toques,
+   volume, Fixar por cima, Ecrã inteiro). Por baixo há a barra de botões (voltar/início/recentes, volume, ligar, rodar, ecrã,
+   notificações, captura, gravar, ecrã inteiro, mais).
+9. **Capturas, vídeos e relatórios** vão para `%USERPROFILE%\Downloads\APKit\<nome da app>\`. As pastas só são criadas quando
+   guardas o primeiro ficheiro; há botões «Abrir pasta». A pasta de base muda-se nas Definições.
+10. **Definições** (guardadas em `%APPDATA%\APKit`): **8 temas** com pré-visualização em directo (Seguir o Windows, Escuro,
+    Claro, Pastel, Azul-nocturno, Grafite, Sépia/Papel, Alto contraste) e cor de destaque por tema; idioma PT/EN; janela;
+    opções do ecrã (resolução, bit rate, ecrã desligado, mostrar toques, áudio, abrir ao ligar, botão direito, método de
+    gravação); pasta de saída; registo de erros; actualizações (opcional, desligado por omissão); repor predefinições; **Sobre**
+    (créditos e licenças do scrcpy).
 
-Pastas: APKs em `%USERPROFILE%\APK-teste` (por omissão `MeuPredio.apk`, `CleanDays.apk`, `StatusGo.apk`).
-Configuração em `%APPDATA%\APKit\config.json`. O APKit procura o `adb` e o `scrcpy` primeiro no PATH e depois na pasta do WinGet.
+### Atalhos
+`Ctrl+1…4` separadores · `Ctrl+,` definições · `F5` actualizar · `Ctrl+M` mostrar/ocultar o ecrã · `Ctrl+Shift+S` captura ·
+`Ctrl+Shift+R` gravar · `F11` ecrã inteiro · `Ctrl+Shift+B/H/A` voltar/início/recentes · `Ctrl+Shift+N` notificações ·
+`Ctrl+F` procurar no registo · `Ctrl+L` limpar · `Ctrl+T` por cima · `F1` ajuda. Dentro do ecrã (scrcpy): `Alt+F` ecrã
+inteiro, `Alt+R` rodar, `Alt+O`/`Alt+Shift+O` ecrã desligar/ligar, `Alt+B/H/S` voltar/início/recentes, `Alt+↑/↓` volume,
+`Alt+P` ligar, `Alt+N` notificações, `Alt+C/V` copiar/colar, `Ctrl`+clique pinça. A lista completa está em **Ajuda (F1)**.
+
+### Gravação de vídeo (correcção da v0.1)
+O erro `failed to stat remote object /sdcard/apkit_rec_….mp4` vinha do `screenrecord` terminar logo (por exemplo o
+codificador recusar o tamanho nativo) e o APKit tentar copiar um ficheiro que nunca existiu. Agora: a saída/erro do
+`screenrecord` é lida, confirma-se que o processo está vivo e que o ficheiro existe, repete-se com tamanhos menores e outras
+pastas (`/sdcard/Download`, `/data/local/tmp`), pára-se com SIGINT esperando que o tamanho estabilize, grava-se em segmentos
+de 3 minutos e, se tudo falhar, grava com o **scrcpy** (`--record`, .mkv). As mensagens de erro dizem o que fazer.
+
+### Ferramentas incluídas e licenças
+O zip traz `scrcpy/` (scrcpy 5.0.1 + adb + DLLs, **sem modificações**), `NOTICE`, `THIRD-PARTY-NOTICES.md` e `LICENSES/`.
+- **scrcpy** © Genymobile / Romain Vimont, licença **Apache-2.0**: <https://github.com/Genymobile/scrcpy>
+- **adb** faz parte das **Android SDK Platform-Tools** (Google) e é usado ao abrigo dos termos do Android SDK.
+- FFmpeg (LGPL), SDL3 (zlib), libusb (LGPL), customtkinter (MIT), tkinterdnd2 (MIT), Pillow (HPND): ver `THIRD-PARTY-NOTICES.md`.
+O CI descarrega a versão fixada em `third_party/scrcpy.json` e **verifica o SHA-256**; nenhum binário está no repositório.
+
+### O que ainda não foi testado num telemóvel/Windows real
+Foi tudo validado com testes unitários, um `adb`/`scrcpy` simulados e capturas em Xvfb; **falta confirmar no Windows e num
+OPPO com Android 16**: a incorporação do scrcpy (`SetParent`), o seguimento do tamanho e o ecrã inteiro com re-incorporação, a
+detecção do botão direito sobre a janela do scrcpy, o `screenrecord` real, bloqueio de rede por app, idioma por app, modo avião
+via `cmd`, copiar imagem para a área de transferência, gravação de macros (`getevent`), cópia/restauro de dados e a
+inspecção por `uiautomator`. Limites conhecidos: sem simulação real de rede lenta; as cópias de dados só em apps de depuração.
 
 ## English (short)
 
-APKit is a portable Windows GUI (single `.exe`, no installer, no admin rights) wrapping **adb** and **scrcpy** to test
-Android APKs on a real phone.
-
-1. Install scrcpy (it ships adb): `winget install Genymobile.scrcpy`. Enable **USB debugging** on the phone
-   (on OPPO/ColorOS also **“Install via USB”**).
-2. Download `APKit-windows-x64.zip` from Releases, extract it and double-click `APKit.exe` as a normal user.
-3. Plug in the phone: the top bar turns green. Drag `.apk` files onto the window to install them; use the app cards to
-   Open / Stop / Clear data / Uninstall.
-4. The *Errors* panel shows only errors and crashes of the selected app (save a report with one click). The bottom bar takes
-   screenshots and records video into `%USERPROFILE%\APK-teste`. A per-app, per-version checklist is saved in `%APPDATA%\APKit`.
-5. Use the **PT | EN** toggle to switch language; **Help** lists common errors and fixes.
+APKit is a portable Windows app (`APKit.exe`, no installer, no admin) wrapping **adb** and **scrcpy** to test Android apps on a
+real phone. It starts with an animated splash, opens **maximized**, and has a top tab bar (Device · Apps · Errors · Files +
+Settings gear) and a fixed right column with the **embedded phone screen** (show/hide). The mirror gives scrcpy's powers
+(mouse as touch, middle-click Home, keyboard and clipboard sync, drag-and-drop APK install / file push) plus a rich
+**right-click menu** (back/home/recents, screenshot, record, copy screen, rotate, screen off, notifications, quick settings,
+paste text, open link, inspect element via uiautomator, pick colour/coordinates, show touches, volume, always on top,
+fullscreen) and a toolbar. Each app has a **⋯ More** menu (force stop, clear cache/data, info, permissions, deep link/activity,
+app language, network block, export APK, data backup/restore for debuggable apps, uninstall keeping data, reinstall, favourites).
+Screenshots, recordings and reports are saved to `%USERPROFILE%\Downloads\APKit\<app name>\` (folders created lazily).
+**Settings** (stored in `%APPDATA%\APKit`) offer 8 themes with live preview and a per-theme accent, PT/EN, window, mirror,
+recording, storage and log options, an optional update check and a reset. The zip bundles scrcpy 5.0.1 (Apache-2.0,
+Genymobile) and adb (Android SDK Platform-Tools) with licences and notices (`LICENSES/`, `NOTICE`, `THIRD-PARTY-NOTICES.md`).
+Anything that needs the real phone or Windows (embedding, right-click polling, real screenrecord on Android 16, per-app
+network/locale, macro recording, backup/restore, uiautomator inspect) is listed above as **not yet verified on hardware**.
 
 ## Desenvolvimento / Development
 
-```bash
-python -m venv .venv && . .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
-python -m pytest -q                            # testes unitários (parsers, AXML, config, i18n, adb falso)
-python main.py                                 # arrancar a app
-pyinstaller --onefile --windowed --name APKit --collect-all customtkinter --collect-all tkinterdnd2 main.py
 ```
-
-- `apkit/parsers.py`: saída do adb (devices, dumpsys, install, logcat) em funções puras.
-- `apkit/axml.py`: leitor de `AndroidManifest.xml` binário (sem SDK).
-- `tests/fake/adb`: um adb falso (OPPO A40) usado nos testes e em `tools/qa.sh` (QA visual com Xvfb).
-- Variáveis de teste: `APKIT_ADB`, `APKIT_SCRCPY`, `APKIT_HOME`, `APKIT_APPDATA`.
-- O GitHub Actions (`.github/workflows/build.yml`) corre os testes, compila o `.exe`, testa o arranque e publica o artefacto
-  `APKit-windows-x64`; ao enviar uma tag `v*` cria a release com o zip.
+python -m venv .venv && .venv\Scripts\activate    # Linux: source .venv/bin/activate
+pip install -r requirements-dev.txt
+python main.py                                    # abre a aplicação
+python main.py --selfcheck out.json               # verifica ferramentas, licenças e arranque da UI
+pytest                                            # testes (a UI usa o adb/scrcpy falsos em tests/fake; precisa de xvfb no Linux)
+python tools/fetch_scrcpy.py                      # descarrega o scrcpy fixado + verifica o SHA-256
+```
+Variáveis úteis: `APKIT_ADB`, `APKIT_SCRCPY`, `APKIT_BUNDLE`, `APKIT_DOWNLOADS`, `APKIT_APPDATA`, `APKIT_HOME`.

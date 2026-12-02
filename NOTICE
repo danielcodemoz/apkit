@@ -1,0 +1,23 @@
+APKit
+Copyright (c) 2026 Daniel Marcos
+
+APKit is a graphical front-end for testing Android apps on a real phone.
+It bundles and drives the following third-party software, which is NOT
+written by the APKit author and remains under its own licence:
+
+  scrcpy v5.0.1 - https://github.com/Genymobile/scrcpy
+    Copyright (C) 2018 Genymobile
+    Copyright (C) 2018-2026 Romain Vimont
+    Licensed under the Apache License, Version 2.0.
+    Full text: licenses/scrcpy-LICENSE-Apache-2.0.txt
+
+  adb (Android Debug Bridge, from the Android SDK Platform-Tools,
+  redistributed inside the scrcpy release package)
+    Copyright (C) The Android Open Source Project
+    Licensed under the Apache License, Version 2.0.
+
+See THIRD-PARTY-NOTICES.md for the complete list (including the libraries
+shipped with scrcpy) and the Android SDK terms.
+
+"Android" is a trademark of Google LLC. APKit and scrcpy are not affiliated
+with or endorsed by Google.

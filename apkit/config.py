@@ -15,6 +15,7 @@ class AppEntry:
     name: str
     package: str
     apk: str = ""
+    fav: bool = False
 
 
 def default_apps() -> list[AppEntry]:
@@ -26,16 +27,73 @@ def default_apps() -> list[AppEntry]:
     ]
 
 
+# definições simples (nome -> valor por omissão); o tipo do valor por omissão valida o JSON lido
+SETTING_DEFAULTS: dict = {
+    "lang": "pt",
+    "theme": "dark",              # system | dark | light | pastel | midnight | graphite | sepia | contrast
+    "theme_accents": {},          # tema -> acento escolhido (vazio = o do tema)
+    "window_state": "maximized",  # maximized | normal | remember
+    "win_geometry": "",
+    "win_zoomed": True,
+    "mirror_visible": True,
+    "mirror_auto_open": True,
+    "mirror_max_size": 1024,
+    "mirror_bitrate": "8M",
+    "mirror_awake": True,
+    "mirror_screen_off": False,
+    "mirror_show_touches": False,
+    "mirror_audio": False,
+    "right_click": "menu",        # menu | back
+    "record_method": "auto",      # auto | screenrecord | scrcpy
+    "storage_dir": "",
+    "log_level": "error",         # crash | error | warn | info
+    "log_max_lines": 5000,
+    "update_check": False,
+    "alerts": True,
+    "always_on_top": False,
+    "allow_downgrade": False,
+    "selected": "",
+    "last_tab": "apps",
+}
+CHOICES = {
+    "lang": ("pt", "en"),
+    "window_state": ("maximized", "normal", "remember"),
+    "right_click": ("menu", "back"),
+    "record_method": ("auto", "screenrecord", "scrcpy"),
+    "log_level": ("crash", "error", "warn", "info"),
+    "mirror_bitrate": ("2M", "4M", "8M", "16M"),
+    "last_tab": ("device", "apps", "errors", "files", "settings"),
+}
+
+
 @dataclass
 class Config:
-    lang: str = "pt"
     apps: list[AppEntry] = field(default_factory=default_apps)
-    selected: str = ""
-    mirror_small: bool = True
+    lang: str = "pt"
+    theme: str = "dark"
+    theme_accents: dict = field(default_factory=dict)
+    window_state: str = "maximized"
+    win_geometry: str = ""
+    win_zoomed: bool = True
+    mirror_visible: bool = True
+    mirror_auto_open: bool = True
+    mirror_max_size: int = 1024
+    mirror_bitrate: str = "8M"
     mirror_awake: bool = True
     mirror_screen_off: bool = False
+    mirror_show_touches: bool = False
+    mirror_audio: bool = False
+    right_click: str = "menu"
+    record_method: str = "auto"
+    storage_dir: str = ""
+    log_level: str = "error"
+    log_max_lines: int = 5000
+    update_check: bool = False
+    alerts: bool = True
+    always_on_top: bool = False
     allow_downgrade: bool = False
-    include_warnings: bool = False
+    selected: str = ""
+    last_tab: str = "apps"
 
     def find(self, package: str) -> AppEntry | None:
         for a in self.apps:
@@ -43,26 +101,71 @@ class Config:
                 return a
         return None
 
+    def accent_for(self, theme: str) -> str:
+        return str(self.theme_accents.get(theme, ""))
+
+    def set_accent(self, theme: str, accent: str) -> None:
+        if accent:
+            self.theme_accents[theme] = accent
+        else:
+            self.theme_accents.pop(theme, None)
+
+    def reset_settings(self) -> None:
+        """Volta às predefinições (mantém a lista de apps e a app seleccionada)."""
+        keep = {"selected": self.selected}
+        for k, v in SETTING_DEFAULTS.items():
+            setattr(self, k, dict(v) if isinstance(v, dict) else v)
+        for k, v in keep.items():
+            setattr(self, k, v)
+
     # ------------------------------------------------------------------
     def to_json(self) -> dict:
-        d = asdict(self)
+        d = {k: getattr(self, k) for k in SETTING_DEFAULTS}
+        d["apps"] = [asdict(a) for a in self.apps]
         return d
 
     @classmethod
     def from_json(cls, d: dict) -> "Config":
         c = cls()
-        c.lang = d.get("lang", "pt") if d.get("lang") in ("pt", "en") else "pt"
+        for k, default in SETTING_DEFAULTS.items():
+            if k not in d:
+                continue
+            v = d[k]
+            if isinstance(default, dict):
+                ok = isinstance(v, dict)
+                if ok:
+                    v = {str(a): str(b) for a, b in v.items() if str(a) in ("system", *_theme_names()) and str(b) in _accent_names()}
+            elif isinstance(default, bool):
+                ok = isinstance(v, bool)
+            elif isinstance(default, int):
+                ok = isinstance(v, int) and not isinstance(v, bool)
+            else:
+                ok = isinstance(v, str)
+            if ok and (k not in CHOICES or v in CHOICES[k]):
+                setattr(c, k, v)
+        if c.theme != "system" and c.theme not in _theme_names():
+            c.theme = "dark"
+        c.log_max_lines = max(500, min(c.log_max_lines, 50000))
         apps = []
         for a in d.get("apps", []):
             if isinstance(a, dict) and a.get("package"):
-                apps.append(AppEntry(str(a.get("name") or a["package"]), str(a["package"]), str(a.get("apk") or "")))
+                apps.append(AppEntry(str(a.get("name") or a["package"]), str(a["package"]), str(a.get("apk") or ""),
+                                     bool(a.get("fav", False))))
         if "apps" in d:
             c.apps = apps
-        for k in ("mirror_small", "mirror_awake", "mirror_screen_off", "allow_downgrade", "include_warnings"):
-            if isinstance(d.get(k), bool):
-                setattr(c, k, d[k])
-        c.selected = str(d.get("selected") or "")
         return c
+
+
+def _theme_names() -> list[str]:
+    from . import theme
+
+    return list(theme.THEMES)
+
+
+def _accent_names() -> list[str]:
+    from . import theme
+
+    return list(theme.ACCENTS)
 
 
 def _atomic_write(path: Path, text: str) -> None:

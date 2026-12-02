@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 RES_STRING_POOL = 0x0001
 RES_XML_START_ELEMENT = 0x0102
+RES_XML_END_ELEMENT = 0x0103
 RES_XML_RESOURCE_MAP = 0x0180
 
 TYPE_REFERENCE = 0x01
@@ -42,6 +43,10 @@ class ApkInfo:
     min_sdk: int = 0
     target_sdk: int = 0
     label: str = ""
+    debuggable: bool = False
+    activities: list[str] = field(default_factory=list)
+    permissions: list[str] = field(default_factory=list)
+    launcher: str = ""
     abis: list[str] = field(default_factory=list)
     path: str = ""
 
@@ -95,6 +100,9 @@ def parse_manifest(data: bytes) -> ApkInfo:
     resmap: list[int] = []
     off = 8
     seen_manifest = False
+    cur_activity = ""
+    filt_actions: set[str] = set()
+    filt_cats: set[str] = set()
     while off + 8 <= len(data):
         ctype, _hs, csize = struct.unpack_from("<HHI", data, off)
         if csize < 8:
@@ -134,7 +142,7 @@ def parse_manifest(data: bytes) -> ApkInfo:
                 if key not in attrs:
                     return 0
                 _raw, dtype, ddata = attrs[key]
-                return ddata if dtype in (TYPE_INT_DEC, TYPE_INT_HEX) else 0
+                return ddata if dtype in (TYPE_INT_DEC, TYPE_INT_HEX, TYPE_BOOLEAN) else 0
 
             if name == "manifest" and not seen_manifest:
                 seen_manifest = True
@@ -151,6 +159,30 @@ def parse_manifest(data: bytes) -> ApkInfo:
                 _raw, dtype, _d = attrs.get("label", (0, 0, 0))
                 if dtype == TYPE_STRING:
                     info.label = sval("label")
+                info.debuggable = ival("debuggable") != 0
+            elif name in ("uses-permission", "uses-permission-sdk-23"):
+                perm = sval("name")
+                if perm and perm not in info.permissions:
+                    info.permissions.append(perm)
+            elif name in ("activity", "activity-alias"):
+                n = sval("name")
+                cur_activity = (info.package + n) if n.startswith(".") else (n if "." in n else info.package + "." + n)
+                if name == "activity" and cur_activity not in info.activities:
+                    info.activities.append(cur_activity)
+            elif name == "intent-filter":
+                filt_actions, filt_cats = set(), set()
+            elif name == "action":
+                filt_actions.add(sval("name"))
+            elif name == "category":
+                filt_cats.add(sval("name"))
+        elif ctype == RES_XML_END_ELEMENT:
+            name_idx = struct.unpack_from("<I", data, off + 20)[0]
+            name = strings[name_idx] if 0 <= name_idx < len(strings) else ""
+            if name == "intent-filter" and cur_activity and not info.launcher:
+                if "android.intent.action.MAIN" in filt_actions and "android.intent.category.LAUNCHER" in filt_cats:
+                    info.launcher = cur_activity
+            elif name in ("activity", "activity-alias"):
+                cur_activity = ""
         off += csize
     if not info.package:
         raise ApkError("Pacote não encontrado no manifesto")

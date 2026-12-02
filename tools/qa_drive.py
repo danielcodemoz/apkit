@@ -1,11 +1,10 @@
-"""QA headless: corre o APKit sob Xvfb com o adb falso e tira capturas de ecrã.
+"""QA visual headless (v0.2): corre o APKit sob Xvfb com adb/scrcpy falsos e tira capturas.
 
-Uso (ver tools/qa.sh):  python tools/qa_drive.py <pasta_de_saida>
-Só serve para QA visual na box/CI; não faz parte do .exe.
+Uso (ver tools/qa.sh): python tools/qa_drive.py <pasta_de_saida> [passos,separados,por,virgula]
+Só serve para QA na box/CI; não faz parte do .exe.
 """
 from __future__ import annotations
 
-import json
 import os
 import sys
 import time
@@ -15,40 +14,23 @@ from PIL import ImageGrab
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/apkit-qa")
+ONLY = set(sys.argv[2].split(",")) if len(sys.argv) > 2 else None
 OUT.mkdir(parents=True, exist_ok=True)
-STATE = Path(os.environ["FAKE_ADB_STATE"]) / "state.json"
-HOME = Path(os.environ["APKIT_HOME"])
 
 from apkit import ui  # noqa: E402
+from apkit import theme as th  # noqa: E402
 
 app = ui.App()
-results: dict[str, object] = {}
 
 
-def state(**kw):
-    s = json.loads(STATE.read_text()) if STATE.exists() else {"mode": "device", "installed": {}, "running": {}}
-    s.update(kw)
-    STATE.write_text(json.dumps(s))
+def pump(sec=0.5):
+    t0 = time.time()
+    while time.time() - t0 < sec:
+        app.update()
+        time.sleep(0.03)
 
 
-def shot(name):
-    app.update_idletasks()
-    ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).crop((0, 0, app.winfo_width() + 4, app.winfo_height() + 4)).save(
-        OUT / (name + ".png"))
-    print("shot", name, flush=True)
-
-
-steps = []
-
-
-def step(delay):
-    def deco(fn):
-        steps.append((delay, fn))
-        return fn
-    return deco
-
-
-def wait_until(cond, timeout=15):
+def wait_until(cond, timeout=20):
     t0 = time.time()
     while time.time() - t0 < timeout:
         app.update()
@@ -58,155 +40,198 @@ def wait_until(cond, timeout=15):
     return False
 
 
-def pump(sec):
-    t0 = time.time()
-    while time.time() - t0 < sec:
-        app.update()
-        time.sleep(0.03)
+def unpost_menus(w=None):
+    """No Xvfb sem gestor de janelas os menus do customtkinter ficam mapeados em (0,0): esconde-os."""
+    import tkinter as tk
+    for c in (w or app).winfo_children():
+        if isinstance(c, tk.Menu):
+            try:
+                c.unpost()
+            except tk.TclError:
+                pass
+        unpost_menus(c)
 
 
-def close_dialogs():
-    import customtkinter as ctk
-    for w in app.winfo_children():
-        if isinstance(w, ctk.CTkToplevel):
-            w.destroy()
+def shot(name, wait=0.6):
+    pump(wait)
+    unpost_menus()
+    pump(0.1)
+    app.update_idletasks()
+    ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).crop((app.winfo_rootx(), app.winfo_rooty(), app.winfo_rootx() + app.winfo_width(), app.winfo_rooty() + app.winfo_height())).save(OUT / (name + ".png"))
+    print("shot", name, flush=True)
 
 
-_dlg_name = [None]
-_dlg_n = [0]
+def full(name, wait=0.6):
+    pump(wait)
+    ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).save(OUT / (name + ".png"))
+    print("shot", name, flush=True)
 
 
-def _dialog_watcher():
-    import customtkinter as ctk
+def want(n):
+    return ONLY is None or n in ONLY
+
+
+
+import json  # noqa: E402
+
+import customtkinter as ctk  # noqa: E402
+import tkinter as tk  # noqa: E402
+
+STATE = Path(os.environ["FAKE_ADB_STATE"]) / "state.json"
+HOME = Path(os.environ["APKIT_HOME"])
+DL = Path(os.environ.get("APKIT_DOWNLOADS", "/tmp/apkit-dl"))
+results: dict = {}
+
+
+def state(**kw):
+    s = json.loads(STATE.read_text()) if STATE.exists() else {"mode": "device", "installed": {}, "running": {}}
+    s.update(kw)
+    STATE.write_text(json.dumps(s))
+
+
+_names: list[str] = []
+_seen = [0]
+
+
+def _watch():
     tops = [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel)]
     if tops:
-        # dá tempo a desenhar e depois fotografa e fecha
-        _dlg_n[0] += 1
-        if _dlg_n[0] >= 3:
-            _dlg_n[0] = 0
-            name = _dlg_name[0] or "dialog-%d" % int(time.time())
-            _dlg_name[0] = None
-            shot(name)
+        _seen[0] += 1
+        if _seen[0] >= 4:
+            _seen[0] = 0
+            name = _names.pop(0) if _names else "dialog-%d" % int(time.time())
+            shot(name, 0.2)
             for w in tops:
                 w.destroy()
     else:
-        _dlg_n[0] = 0
-    app.after(200, _dialog_watcher)
+        _seen[0] = 0
+    app.after(250, _watch)
 
 
-def run():
-    app.after(200, _dialog_watcher)
-    pump(1.0)
-    state(mode="none")
-    wait_until(lambda: not app.device_ready and app.device is None, 8)
-    pump(0.5)
-    shot("01-sem-telemovel")
-    state(mode="unauthorized")
-    wait_until(lambda: app.device is not None and app.device.state == "unauthorized", 8)
-    pump(0.5)
-    shot("02-unauthorized")
-    state(mode="device", crash_on_launch={"com.statusgo.app.debug": True})
-    assert wait_until(lambda: app.device_ready and app.dev_info.get("name"), 10), "device not ready"
-    wait_until(lambda: "com.meupredio.app" in app.pkg_info, 10)
-    pump(0.5)
-    shot("03-ligado-nada-instalado")
-    results["device_name"] = app.dev_info.get("name")
-    results["dnd_enabled"] = app._dnd
+def modal(name, fn, delay=0):
+    """Chama `fn` (abre um diálogo modal, talvez só depois de uma tarefa em segundo plano); o vigia fotografa e fecha."""
+    _names.append(name)
+    app.after(10, fn)
+    wait_until(lambda: False, 0.1)
+    t0 = time.time()
+    while time.time() - t0 < 25 and name in _names:
+        app.update()
+        time.sleep(0.05)
 
-    # arrastar e largar (simulado): instala os 3 APK
-    apkdir = HOME / "APK-teste"
-    app.handle_files([str(apkdir / "CleanDays.apk"), str(apkdir / "StatusGo.apk"), str(apkdir / "MeuPredio.apk")])
-    assert wait_until(lambda: all(app.pkg_info.get(p) for p in
-                                  ("com.cleandays.cleandays", "com.statusgo.app.debug", "com.meupredio.app")), 40), \
-        "install via drop failed: %r" % app.pkg_info
-    results["installed"] = {k: (v.version_name, v.version_code) for k, v in app.pkg_info.items() if v}
-    pump(1.0)
-    shot("04-instalados")
 
-    # abrir StatusGo -> crash no painel de erros
-    sg = app.cfg.find("com.statusgo.app.debug")
-    app.select_app("com.statusgo.app.debug")
-    app.open_app(sg)
-    assert wait_until(lambda: app.counts["crash"] >= 1, 15), "crash not captured"
-    pump(0.5)
-    results["crash_lines"] = list(app.log_lines)
-    shot("05-erros-crash")
+def menu_shot(name, opener, delay=0.7):
+    opener()
+    shot(name, delay)
+    for m in list(app._menus):
+        m.close()
 
-    # lista de verificação
-    app._on_tab(app.tab_seg._value_list[1] if hasattr(app.tab_seg, "_value_list") else "Lista de verificação")
-    pump(0.3)
-    for i in ("opens", "texts", "rotate"):
-        app.chk_vars[i].set(True)
-        app._on_check(i)
-    app.chk_entry.insert(0, "Login com Google")
-    app.add_check_item()
-    pump(0.5)
-    shot("06-checklist")
-    results["checklist_file"] = [p.name for p in (Path(os.environ["APKIT_APPDATA"]) / "APKit" / "checklists").glob("*.json")]
-    app._on_tab(app.tab_seg._value_list[0])
 
-    # captura de ecrã
+app.after(300, _watch)
+# --- splash (a janela principal ainda está escondida)
+pump(0.5)
+if want("splash"):
+    full("01-splash", 0.5)
+pump(2.0)
+wait_until(lambda: app.device_ready, 25)
+pump(2.5)
+for step in ("main",):
+    pass
+if want("main"):
+    app.show_page("apps")
+    shot("02-apps")
+if want("device"):
+    app.show_page("device")
+    shot("04-device", 2.5)
+if want("errors"):
+    app.show_page("errors")
+    shot("05-errors", 1.5)
+if want("files"):
+    app.show_page("files")
+    shot("06-files", 3)
+if want("settings"):
+    app.show_page("settings")
+    shot("07-settings", 1.0)
+
+if want("flow"):
+    app.show_page("apps")
+    state(crash_on_launch={"com.cleandays.cleandays": True})
+    ents = {e.package: e for e in app.cfg.apps}
+    cd = ents["com.cleandays.cleandays"]
+    app.select_app(cd.package)
+    app.install_entry(cd)
+    ok = wait_until(lambda: app.pkg_info.get(cd.package), 60)
+    results["installed"] = bool(ok)
+    pump(1.5)
+    shot("08-apps-installed")
+    app.open_app(cd)
+    results["crash"] = wait_until(lambda: app.counts["crash"] >= 1, 20)
+    app.show_page("errors")
+    shot("09-errors-crash", 1.5)
+    menu_shot("10-export-menu", app.export_menu)
+    app.show_page("apps")
+    # menu "Mais" do cartão
+    card = next(c for c in app.cards.values() if c.entry.package == cd.package) if hasattr(app, "cards") else None
+    if card is not None:
+        menu_shot("11-more-menu", lambda: app.app_menu(cd, card.b_more))
+    modal("12-app-info", lambda: app.app_info(cd))
+    modal("13-permissions", lambda: app.app_permissions(cd))
+    # capturas e gravação
     app.take_screenshot()
-    assert wait_until(lambda: app._thumb is not None, 15), "screenshot failed"
-    pump(0.5)
-    shot("07-captura-thumb")
-    results["shots"] = [p.name for p in (HOME / "APK-teste" / "capturas").glob("*.png")]
-
-    # gravar vídeo 2 s
+    results["shot"] = wait_until(lambda: app._thumb is not None, 20)
+    shot("14-screenshot-thumb", 0.6)
     app.toggle_record()
-    pump(2.2)
-    shot("08-gravar")
-    app.toggle_record()
-    _dlg_name[0] = "08b-video-guardado"
-    wait_until(lambda: not app._rec_finishing and app.recorder is None, 15)
-    pump(1.5)
-    results["videos"] = [p.name for p in (HOME / "APK-teste" / "videos").glob("*.mp4")]
-    close_dialogs()
+    wait_until(lambda: app.rec is not None, 20)
+    pump(3.5)
+    app.record_tick()
+    shot("15-recording", 0.3)
+    modal("16-video-saved", app.toggle_record)
+    pump(1)
+    # menu de contexto no ecrã
+    menu_shot("17-context-menu", lambda: app.mirror_context(app.host.winfo_rootx() + 90, app.host.winfo_rooty() + 200))
+    modal("18-inspect", lambda: app.inspect_at((540, 300)))
+    results["downloads"] = sorted(str(p.relative_to(DL)) for p in DL.rglob("*") if p.is_file()) if DL.exists() else []
 
-    # relatório (o diálogo é modal: fecha-se por temporizador)
-    _dlg_name[0] = "09-relatorio-guardado"
-    app.save_report()
-    results["reports"] = [p.name for p in (HOME / "APK-teste" / "relatorios").glob("*.txt")]
+if want("dialogs"):
+    modal("19-help", app.show_help)
+    app.show_page("device")
+    modal("20-wireless", app.wireless_dialog)
+    modal("21-about", app.about_dialog)
 
-    # inglês + espelho
-    app._on_lang("EN")
-    app.toggle_mirror()
-    pump(1.5)
-    shot("10-english-mirror")
-    results["mirror_running"] = bool(app.mirror_proc and app.mirror_proc.poll() is None)
-    app.toggle_mirror()
-    pump(0.5)
-    app._on_lang("PT")
+if want("themes"):
+    for name in th.THEME_NAMES:
+        app.cfg.theme = name
+        th.apply(name, app.cfg.accent_for(name))
+        app.rebuild_ui("apps")
+        shot("theme-" + name, 1.0)
+        app.show_page("settings")
+        shot("theme-settings-" + name, 0.8)
+    app.cfg.theme = "dark"
+    th.apply("dark", app.cfg.accent_for("dark"))
+    app.rebuild_ui("apps")
+    pump(1)
 
-    # erro: INSTALL_FAILED_USER_RESTRICTED
-    state(restricted=True)
-    _dlg_name[0] = "11-erro-restricted"
-    app.install_apk(str(apkdir / "CleanDays.apk"))
-    pump(2.5)
-    state(restricted=False)
+if want("light"):
+    app.cfg.theme = "light"
+    th.apply("light", app.cfg.accent_for("light"))
+    app.rebuild_ui("apps")
+    pump(1)
+    shot("03-light-apps")
+    app.show_page("errors")
+    shot("03b-light-errors")
 
-    # ajuda
-    app.show_help()
-    pump(1.0)
-    shot("12-ajuda")
-    close_dialogs()
+if want("hide"):
+    app.toggle_mirror_panel()
+    app.show_page("apps")
+    shot("22-mirror-hidden", 1)
+    app.toggle_mirror_panel()
 
-    # desligar a meio
+if want("nophone"):
     state(mode="none")
-    wait_until(lambda: not app.device_ready, 8)
-    pump(1.0)
-    shot("13-desligado")
-    results["after_unplug_ready"] = app.device_ready
-    (OUT / "results.json").write_text(json.dumps(results, indent=2, default=str))
-    print("RESULTS", json.dumps(results, default=str), flush=True)
-    app._on_close()
+    wait_until(lambda: not app.device_ready, 12)
+    shot("23-no-phone", 1.5)
+    state(mode="device")
 
-
-app.after(300, lambda: None)
-try:
-    run()
-except Exception:
-    import traceback
-    traceback.print_exc()
-    shot("zz-failure")
-    sys.exit(1)
+(OUT / "results.json").write_text(json.dumps(results, indent=2, default=str))
+print("done", json.dumps(results, default=str), flush=True)
+app.shutdown_mirror()
+app.destroy()
