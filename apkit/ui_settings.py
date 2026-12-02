@@ -258,6 +258,14 @@ class SettingsMixin:
         mv = tk.StringVar(value=dict(modes)[self.cfg.mirror_mode])
         self._row(b, T("set.mode"), lambda p: option(p, [t for _, t in modes], mv, width=210, command=self.choose_mirror_mode))
         label(b, T("set.mode_hint"), 11, color=th.FAINT, wraplength=360, justify="left").pack(anchor="w", pady=(0, 4))
+        if self.cfg.mirror_mode == "embedded":
+            em = [("auto", T("set.embed_auto")), ("setparent", T("set.embed_setparent")), ("setparent_root", T("set.embed_root")),
+                  ("overlay", T("set.embed_overlay")), ("capture", T("set.embed_capture"))]
+            ev = tk.StringVar(value=dict(em).get(self.cfg.mirror_embed_method, em[0][1]))
+            self._row(b, T("set.embed_method"), lambda p: option(p, [t for _, t in em], ev, width=210,
+                                                                command=lambda v: (self.set_val("mirror_embed_method", next(k for k, t in em if t == v)),
+                                                                                   self.toast(T("set.embed_applied"), "info", 5))))
+            label(b, T("set.embed_hint"), 11, color=th.FAINT, wraplength=360, justify="left").pack(anchor="w", pady=(0, 4))
         auto = tk.BooleanVar(value=self.cfg.mirror_auto_open)
         self._row(b, T("set.auto_open"), lambda p: switch(p, "", auto, command=lambda: self.set_val("mirror_auto_open", auto.get()), width=44))
         sizes = [(v, T(l) if l.startswith("set.") else l) for v, l in SIZES]
@@ -406,10 +414,18 @@ class SettingsMixin:
         self.toast(T("msg.reset_done"), "ok", 4)
 
     # ------------------------------------------------------------------ diagnóstico
+    def embed_diag_text(self) -> str:
+        s = self.msession
+        if s is not None:
+            self.last_embed_diag = s.diagnostics()
+        return getattr(self, "last_embed_diag", "") or "(ainda não houve ecrã incorporado nesta sessão)"
+
     def export_diagnostic(self):
         self.toast(T("diag.working"), "info", 20)
         extra = {"Janela": "%dx%d" % (self.winfo_width(), self.winfo_height()), "Escala Tk": "%.2f" % float(self.tk.call("tk", "scaling")),
                  "Modo do ecrã": self.cfg.mirror_mode,
+                 "Incorporação (método configurado)": self.cfg.mirror_embed_method,
+                 "@incorporacao.txt": self.embed_diag_text(),
                  "Telemóvel": "%s" % (self.dev_info or "(nenhum)")}
 
         def done(p):

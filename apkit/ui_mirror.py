@@ -271,6 +271,7 @@ class MirrorMixin:
     def stop_mirror(self):
         s, self.msession = self.msession, None
         if s:
+            self.last_embed_diag = s.diagnostics()
             s.stop()
         if self.m_state in ("starting", "embedded", "window"):
             self.m_state = "idle"
@@ -346,6 +347,7 @@ class MirrorMixin:
         pass
 
     def on_mirror_exit(self, s: MirrorSession):
+        self.last_embed_diag = s.diagnostics()
         self.msession = None
         early = time.time() - s.t0 < 15
         if s.returncode not in (0, -15, None) and early:
