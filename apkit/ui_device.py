@@ -40,7 +40,7 @@ class DeviceMixin:
         hd.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 8))
         self.dev_sub = hd.sub
         self.dev_pick_btn = hd.add(btn(hd.actions, T("dev.switch"), self.pick_device_menu, "secondary", "phone", height=th.H_MD))
-        hd.add(btn(hd.actions, T("dev.wireless"), self.wireless_dialog, "secondary", "wifi", height=th.H_MD))
+        hd.add(btn(hd.actions, T("dev.wireless"), self.wireless_open, "secondary", "wifi", height=th.H_MD))
         hd.add(btn(hd.actions, T("dev.bundle"), lambda: self.export_bundle(self.selected_entry()), "secondary", "box", height=th.H_MD))
 
         sc = ctk.CTkScrollableFrame(f, fg_color="transparent", corner_radius=0)

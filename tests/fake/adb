@@ -171,6 +171,8 @@ def main(argv):
         out("List of devices attached")
         if mode == "device":
             out("%s            device usb:1-1 product:CPH2669EEA model:CPH2669 device:OP5A1BL1 transport_id:1" % SERIAL)
+            if s.get("wifi"):
+                out("%s     device product:CPH2669EEA model:CPH2669 device:OP5A1BL1 transport_id:3" % s["wifi"])
             if s.get("second"):
                 out("192.168.1.50:5555     device product:sdk model:Pixel_7 device:panther transport_id:2")
         elif mode == "unauthorized":
@@ -186,17 +188,36 @@ def main(argv):
         return 0
     if cmd == "connect":
         if args[1].startswith("192.168."):
+            s["wifi"] = args[1]
+            save(s)
             out("connected to %s" % args[1])
         else:
             out("failed to connect to '%s': Connection refused" % args[1])
         return 0
     if cmd == "disconnect":
+        s.pop("wifi", None)
+        save(s)
         out("disconnected everything")
+        return 0
+    if cmd == "mdns":
+        out("List of discovered mdns services")
+        for svc in s.get("mdns", []):
+            out("%s\t%s\t%s" % tuple(svc))
         return 0
     if mode != "device":
         err("adb: device unauthorized." if mode == "unauthorized" else "adb: no devices/emulators found")
         return 1
-    if serial_given and serial_given not in (SERIAL, "192.168.1.50:5555"):
+    if cmd == "tcpip":
+        s["tcpip"] = int(args[1])
+        save(s)
+        out("restarting in TCP mode port: %s" % args[1])
+        return 0
+    if cmd == "usb":
+        s.pop("tcpip", None)
+        save(s)
+        out("restarting in USB mode")
+        return 0
+    if serial_given and serial_given not in (SERIAL, "192.168.1.50:5555", s.get("wifi", "-")):
         err("adb: device '%s' not found" % serial_given)
         return 1
     if cmd in ("install", "install-multiple", "uninstall"):
@@ -336,6 +357,10 @@ def main(argv):
         return 1
     sh = args[1:]
     line = " ".join(sh)
+    if line.startswith("ip route"):
+        if not s.get("no_wifi"):
+            out("192.168.1.0/24 dev wlan0 proto kernel scope link src %s" % s.get("phone_ip", "192.168.1.23"))
+        return 0
     if sh[0] == "getprop":
         props = {"ro.product.marketname": "OPPO A40", "ro.product.model": "CPH2669", "ro.product.brand": "OPPO",
                  "ro.build.version.release": "16", "ro.build.version.sdk": "36", "ro.product.cpu.abi": "arm64-v8a",

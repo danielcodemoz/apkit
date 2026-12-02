@@ -414,8 +414,12 @@ class TabBar(ctk.CTkFrame):
         self.lines: dict[str, ctk.CTkFrame] = {}
         self.tabs = tabs
         self.level = 0
+        from . import icon as _icon
+
+        self.logo_img = ctk.CTkImage(light_image=_icon.make_icon(96), dark_image=_icon.make_icon(96), size=(28, 28))
+        ctk.CTkLabel(self, text="", image=self.logo_img, width=28, height=28).pack(side="left", padx=(14, 0))
         self.inner = ctk.CTkFrame(self, fg_color="transparent")
-        self.inner.pack(side="left", padx=(14, 0))
+        self.inner.pack(side="left", padx=(8, 0))
         for tid, text, ic in tabs:
             cell = ctk.CTkFrame(self.inner, fg_color="transparent")
             cell.pack(side="left", padx=2)

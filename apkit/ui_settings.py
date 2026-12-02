@@ -332,6 +332,11 @@ class SettingsMixin:
             rv = tk.StringVar(value=dict(rc)[self.cfg.right_click])
             self._row(b, T("set.right_click"), lambda p: option(p, [t for _, t in rc], rv, width=210,
                                                                command=lambda v: self.set_val("right_click", next(k for k, t in rc if t == v), True)))
+        self._row(b, T("set.guide"), lambda p: btn(p, T("set.guide_open"), lambda: self.guide_open(0), "secondary", "help", height=34))
+        gv = tk.BooleanVar(value=not self.cfg.guide_hide)
+        self._row(b, T("set.guide_auto"), lambda p: switch(p, "", gv, command=lambda: self.set_val("guide_hide", not gv.get()), width=44))
+        self._row(b, T("set.shortcut"), lambda p: btn(p, T("set.shortcut_btn"), self.make_shortcut, "secondary", "plus", height=34))
+        self._row(b, T("dev.wireless"), lambda p: btn(p, T("set.wifi_open"), self.wireless_open, "secondary", "wifi", height=34))
         rm = [("auto", T("set.rec_auto")), ("screenrecord", "screenrecord"), ("scrcpy", "scrcpy")]
         rmv = tk.StringVar(value=dict(rm)[self.cfg.record_method])
         self._row(b, T("set.rec_method"), lambda p: option(p, [t for _, t in rm], rmv, width=190,
@@ -395,6 +400,12 @@ class SettingsMixin:
         r2.add(btn(r2, T("set.storage_save"), self.save_storage, "secondary", "check", height=32, size=12))
         r2.add(btn(r2, T("set.storage_default"), lambda: self.apply_storage(""), "ghost", "undo", height=32, size=12))
         r2.add(btn(r2, T("btn.open_folder"), lambda: self.open_folder(paths.storage_root()), "ghost", "folder", height=32, size=12))
+
+    def make_shortcut(self):
+        from . import shortcut
+
+        ok, info = shortcut.create("desktop")
+        self.toast(T("set.shortcut_ok", path=info) if ok else T("set.shortcut_fail", why=info), "ok" if ok else "warn", 6)
 
     def choose_mirror_mode(self, value: str):
         mode = "embedded" if value == T("set.mode_embedded") else "window"
