@@ -167,20 +167,24 @@ class Adb:
                 pids = parsers.parse_pidof(r2.out)
         return pids
 
-    def install(self, apk: str, downgrade: bool = False) -> InstallResult:
+    def install(self, apk: str, downgrade: bool = False, test_only: bool = False) -> InstallResult:
         args = ["install", "-r"]
         if downgrade:
             args.append("-d")
+        if test_only:  # APKs «testOnly» (builds do Android Studio) só se instalam com -t
+            args.append("-t")
         args.append(apk)
         r = self.run(*args, timeout=300)
         if r.timed_out:
             return InstallResult(False, "TIMEOUT", "timeout")
         return parsers.parse_install_result(r.text)
 
-    def install_multiple(self, apks: list[str], downgrade: bool = False) -> InstallResult:
+    def install_multiple(self, apks: list[str], downgrade: bool = False, test_only: bool = False) -> InstallResult:
         args = ["install-multiple", "-r"]
         if downgrade:
             args.append("-d")
+        if test_only:
+            args.append("-t")
         r = self.run(*args, *apks, timeout=600)
         if r.timed_out:
             return InstallResult(False, "TIMEOUT", "timeout")
@@ -665,21 +669,30 @@ class Recorder:
         """Chamar a cada ~0.5 s: passa ao segmento seguinte quando o limite de 3 min é atingido."""
         if self.stopping or self.error or not self.segments:
             return
-        seg = self.segments[-1]
-        rc = seg["proc"].poll()
-        if rc is None:
+        # finish() corre noutra thread e segura o lock: sem isto um segmento novo podia nascer a meio da paragem
+        # e ficar a gravar no telemóvel sem ninguém o parar
+        if not self._lock.acquire(blocking=False):
             return
-        out = "\n".join(seg["out"])
-        if rc == 0 and time.time() - seg["t0"] > self.LIMIT - 5:
-            try:
-                self.segments.append(self._spawn(self.attempt, len(self.segments) + 1))
-            except Exception as e:  # pragma: no cover
-                self.error = RecorderError("unknown", str(e))
-            return
-        code = parsers.diagnose_screenrecord(out, rc)
-        if parsers.classify_adb_error(out) in ("no_device", "offline", "unauthorized"):
-            code = "device"
-        self.error = RecorderError(code, out or "o screenrecord terminou inesperadamente (código %s)" % rc)
+        try:
+            if self.stopping:
+                return
+            seg = self.segments[-1]
+            rc = seg["proc"].poll()
+            if rc is None:
+                return
+            out = "\n".join(seg["out"])
+            if rc == 0 and time.time() - seg["t0"] > self.LIMIT - 5:
+                try:
+                    self.segments.append(self._spawn(self.attempt, len(self.segments) + 1))
+                except Exception as e:  # pragma: no cover
+                    self.error = RecorderError("unknown", str(e))
+                return
+            code = parsers.diagnose_screenrecord(out, rc)
+            if parsers.classify_adb_error(out) in ("no_device", "offline", "unauthorized"):
+                code = "device"
+            self.error = RecorderError(code, out or "o screenrecord terminou inesperadamente (código %s)" % rc)
+        finally:
+            self._lock.release()
 
     # -- paragem -------------------------------------------------------------------
     def _kill_remote(self) -> None:
