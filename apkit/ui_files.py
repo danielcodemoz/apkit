@@ -93,9 +93,10 @@ class FilesMixin:
         self.tree.heading("#0", text=T("files.name"), anchor="w")
         self.tree.heading("size", text=T("files.size"), anchor="e")
         self.tree.heading("date", text=T("files.date"), anchor="w")
-        self.tree.column("#0", width=380, stretch=True)
-        self.tree.column("size", width=100, anchor="e", stretch=False)
-        self.tree.column("date", width=150, anchor="w", stretch=False)
+        sc = self.tk_scale()
+        self.tree.column("#0", width=int(380 * sc), stretch=True)
+        self.tree.column("size", width=int(120 * sc), anchor="e", stretch=False)
+        self.tree.column("date", width=int(180 * sc), anchor="w", stretch=False)
         self.tree.grid(row=0, column=0, sticky="nsew", padx=(6, 0), pady=6)
         sb = ctk.CTkScrollbar(box, command=self.tree.yview)
         sb.grid(row=0, column=1, sticky="ns", pady=6, padx=(0, 4))
@@ -105,8 +106,8 @@ class FilesMixin:
         self.tree.bind("<BackSpace>", lambda e: self.files_up())
         self.tree.bind("<Button-3>", self.files_ctx)
         self._fphotos = {
-            "dir": ImageTk.PhotoImage(icons.pil_icon("folder", "accent", 18)),
-            "file": ImageTk.PhotoImage(icons.pil_icon("file", "muted", 18)),
+            "dir": ImageTk.PhotoImage(icons.pil_icon("folder", "accent", int(self.FILE_ICON * sc))),
+            "file": ImageTk.PhotoImage(icons.pil_icon("file", "muted", int(self.FILE_ICON * sc))),
         }
         self.register_drop(f)
         self.on_theme(self.files_retheme)
@@ -117,7 +118,7 @@ class FilesMixin:
         self.style_tree()
         for key, name, role in (("dir", "folder", "accent"), ("file", "file", "muted")):
             try:
-                self._fphotos[key].paste(icons.pil_icon(name, role, 18))
+                self._fphotos[key].paste(icons.pil_icon(name, role, int(self.FILE_ICON * self.tk_scale())))
             except Exception:
                 pass
         try:
@@ -127,20 +128,32 @@ class FilesMixin:
         except (AttributeError, tk.TclError):
             pass
 
+    def tk_scale(self) -> float:
+        try:
+            return float(ctk.ScalingTracker.get_window_scaling(self))
+        except Exception:
+            return 1.0
+
+    FILE_FONT, FILE_HEAD_FONT, FILE_ROW, FILE_ICON = 15, 14, 44, 26   # px lógicos: a lista de pastas tem de ler-se sem esforço
+
     def style_tree(self):
         st = ttk.Style(self)
         try:
             st.theme_use("clam")
         except tk.TclError:
             pass
+        sc = self.tk_scale()
         bg, fg = th.pick(th.SURFACE), th.pick(th.TEXT)
-        st.configure("Apk.Treeview", background=bg, fieldbackground=bg, foreground=fg, borderwidth=0, rowheight=30,
-                     font=(th.FONT or "TkDefaultFont", 11), relief="flat")
-        st.configure("Apk.Treeview.Heading", background=th.pick(th.SURFACE2), foreground=th.pick(th.MUTED), relief="flat",
-                     font=(th.FONT or "TkDefaultFont", 10, "bold"), borderwidth=0, padding=(8, 6))
-        st.map("Apk.Treeview", background=[("selected", th.pick(th.accent_soft()))], foreground=[("selected", th.pick(th.TEXT))])
-        st.map("Apk.Treeview.Heading", background=[("active", th.pick(th.RAISED))])
-        st.layout("Apk.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+        fam = th.FONT or "TkDefaultFont"
+        for name, fpx, hpx, row in (("Apk.Treeview", self.FILE_FONT, self.FILE_HEAD_FONT, self.FILE_ROW),
+                                    ("Apk.Push.Treeview", 13, 13, 32)):
+            st.configure(name, background=bg, fieldbackground=bg, foreground=fg, borderwidth=0, rowheight=int(row * sc),
+                         font=(fam, -int(round(fpx * sc))), relief="flat")
+            st.configure(name + ".Heading", background=th.pick(th.SURFACE2), foreground=th.pick(th.MUTED), relief="flat",
+                         font=(fam, -int(round(hpx * sc)), "bold"), borderwidth=0, padding=(int(10 * sc), int(8 * sc)))
+            st.map(name, background=[("selected", th.pick(th.accent_soft()))], foreground=[("selected", th.pick(th.TEXT))])
+            st.map(name + ".Heading", background=[("active", th.pick(th.RAISED))])
+            st.layout(name, [("Treeview.treearea", {"sticky": "nswe"})])
 
     def set_fnote(self, text: str = ""):
         """Linha de aviso por baixo do filtro: só ocupa espaço quando há algo a dizer."""
@@ -321,7 +334,7 @@ class FilesMixin:
         self.pq_bar.grid(row=1, column=0, columnspan=2, sticky="ew", padx=12, pady=2)
         self.pq_stat = label(pp, "", 12, color=th.MUTED, anchor="w")
         self.pq_stat.grid(row=2, column=0, columnspan=2, sticky="ew", padx=12, pady=(2, 4))
-        self.pq_tree = ttk.Treeview(pp, columns=("size", "st"), style="Apk.Treeview", height=4, selectmode="none")
+        self.pq_tree = ttk.Treeview(pp, columns=("size", "st"), style="Apk.Push.Treeview", height=4, selectmode="none")
         self.pq_tree.heading("#0", text=T("files.name"), anchor="w")
         self.pq_tree.heading("size", text=T("files.size"), anchor="e")
         self.pq_tree.heading("st", text=T("push.state"), anchor="w")

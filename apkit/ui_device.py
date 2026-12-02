@@ -9,7 +9,7 @@ from pathlib import Path
 
 import customtkinter as ctk
 
-from . import dialogs, exports, icons, macros, parsers, paths
+from . import dialogs, examples, exports, icons, macros, parsers, paths, widgets
 from . import theme as th
 from .i18n import T
 from .widgets import F, Flow, PageHeader, Sparkline, btn, card, chip, entry, label, option, popup_below, separator, switch, tip
@@ -173,8 +173,13 @@ class DeviceMixin:
         self.term_in.bind("<Return>", lambda e: self.term_run())
         self.term_in.bind("<Up>", lambda e: self.term_nav(-1))
         self.term_in.bind("<Down>", lambda e: self.term_nav(1))
-        btn(tr, T("term.run"), self.term_run, "primary", "play", height=34).pack(side="left", padx=(8, 0))
-        btn(tr, "", self.term_clear, "tool", "trash", height=34).pack(side="left", padx=(6, 0))
+        self.term_ex_btn = btn(tr, T("ex.button"), self.term_examples, "secondary", "list", height=th.H_MD)
+        self.term_ex_btn.pack(side="left", padx=(8, 0))
+        btn(tr, T("term.run"), self.term_run, "primary", "play", height=th.H_MD).pack(side="left", padx=(8, 0))
+        trash = btn(tr, "", self.term_clear, "tool", "trash", height=th.H_MD)
+        trash.pack(side="left", padx=(6, 0))
+        tip(trash, T("term.clear"))
+        label(b7, T("ex.term_hint"), 12, color=th.FAINT).pack(anchor="w", pady=(6, 0))
         self.register_drop(f)
         self.render_device()
 
@@ -487,6 +492,18 @@ class DeviceMixin:
         if self.term_pos < len(self.term_hist):
             self.term_in.insert(0, self.term_hist[self.term_pos])
 
+    def term_examples(self):
+        """Painel «Exemplos»: clicar num comando mete-o na linha do terminal (não corre sozinho; carregas em Executar)."""
+        items = [(c, examples.lang_desc((c, p, e))) for c, p, e in examples.TERMINAL]
+
+        def pick(cmd):
+            self.term_in.delete(0, "end")
+            self.term_in.insert(0, cmd)
+            self.term_in.focus_set()
+            self.term_in.icursor("end")
+
+        widgets.ExamplesPanel(self.term_ex_btn, T("ex.term_title"), items, pick, 560, T("ex.term_sub"))
+
     def term_run(self):
         cmd = self.term_in.get().strip()
         if not cmd:
@@ -519,13 +536,34 @@ class DeviceMixin:
 
     def macros_dialog(self):
         d = dialogs.Dialog(self, T("macro.title"), 660)
-        label(d.body, T("macro.help"), 12, color=th.MUTED, wraplength=610, justify="left").pack(fill="x", pady=(0, 6))
+        hr = ctk.CTkFrame(d.body, fg_color="transparent")
+        hr.pack(fill="x", pady=(0, 6))
+        ex_btn = btn(hr, T("ex.button"), None, "secondary", "list", height=th.H_MD)
+        ex_btn.pack(side="right", padx=(10, 0))
+        label(hr, T("macro.help"), 12, color=th.MUTED, wraplength=470, justify="left").pack(side="left", fill="x", expand=True)
         box = ctk.CTkTextbox(d.body, height=260, font=th.mono(12), fg_color=th.LOG_BG, border_width=1,
                              border_color=th.BORDER, text_color=th.TEXT, corner_radius=8)
         box.pack(fill="both", expand=True)
         box.insert("1.0", macros.format_macro(self.macro_steps) or "# tap 360 800\n# wait 1\n# key back\n")
         status = label(d.body, "", 12, color=th.MUTED)
         status.pack(anchor="w", pady=(6, 0))
+
+        def add_example(text):
+            """Um passo clicado entra numa linha nova no fim; o «exemplo completo» substitui o conteúdo."""
+            if text == "@full":
+                box.delete("1.0", "end")
+                box.insert("1.0", examples.MACRO_FULL)
+            else:
+                cur = box.get("1.0", "end-1c")
+                box.insert("end", ("" if not cur or cur.endswith("\n") else "\n") + text + "\n")
+            box.see("end")
+            status.configure(text=T("ex.added"))
+
+        def show_examples():
+            items = [("@full", T("ex.macro_full_d"), T("ex.macro_full"))] + [(c, examples.lang_desc((c, p, e))) for c, p, e in examples.MACRO]
+            widgets.ExamplesPanel(ex_btn, T("ex.macro_title"), items, add_example, 560, T("ex.macro_sub"))
+
+        ex_btn.configure(command=show_examples)
 
         def steps():
             s, errs = macros.parse_macro(box.get("1.0", "end"))

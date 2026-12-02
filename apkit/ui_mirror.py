@@ -134,7 +134,7 @@ class MirrorMixin:
         for c in range(cols):
             tb.columnconfigure(c, weight=1, uniform="tb")
         for i, (key, ic, cmd, tp) in enumerate(specs):
-            b = btn(tb, "", cmd, "tool", ic, height=th.H_MD, width=10)
+            b = btn(tb, "", cmd, "tool", ic, height=th.H_LG, width=10, icon_size=22)
             b.grid(row=i // cols, column=i % cols, padx=3, pady=3, sticky="ew")
             tip(b, tp)
             self.tool_btns[key] = b
