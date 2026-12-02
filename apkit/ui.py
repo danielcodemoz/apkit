@@ -94,6 +94,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
     def __init__(self):
         super().__init__()
         self.withdraw()
+        icons.refresh()  # imagens de um Tk anterior (testes/reinício na mesma sessão) deixam de existir: repintar do zero
         self.cfg = cfgmod.load_config()
         set_lang(self.cfg.lang)
         paths.set_storage_root(self.cfg.storage_dir)

@@ -18,11 +18,11 @@ def test_old_configs_migrate_to_embedded_mirror():
     # v0.2.0 (schema 2): modo seguro de janela própria foi só da v0.2.1; a v0.2.2 volta ao ecrã incorporado
     c = cfgmod.Config.from_json({"schema": 2, "mirror_mode": "embedded", "mirror_auto_open": True, "right_click": "back",
                                  "experimental": True})
-    assert (c.mirror_mode, c.mirror_auto_open, c.experimental, c.schema) == ("embedded", True, False, 4)
+    assert (c.mirror_mode, c.mirror_auto_open, c.experimental, c.schema) == ("embedded", True, False, 5)
     assert c.right_click == "menu"
     # v0.2.1 (schema 3) com janela separada: passa a incorporado
     c3 = cfgmod.Config.from_json({"schema": 3, "mirror_mode": "window", "mirror_auto_open": False})
-    assert c3.mirror_mode == "embedded" and c3.mirror_auto_open and c3.schema == 4
+    assert c3.mirror_mode == "embedded" and c3.mirror_auto_open and c3.schema == 5
     # v0.2.2: a escolha do utilizador é respeitada
     c4 = cfgmod.Config.from_json({"schema": 4, "mirror_mode": "window", "mirror_auto_open": False})
     assert c4.mirror_mode == "window" and not c4.mirror_auto_open
