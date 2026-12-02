@@ -28,7 +28,7 @@ def adb(monkeypatch):
 
 def shell_tail(adb, i=-1):
     c = adb.rec.calls[i]
-    assert c[:2] == ["adb", "shell"] or c[2:4] == ["shell"] or "shell" in c
+    assert "shell" in c
     return c[c.index("shell") + 1:]
 
 
