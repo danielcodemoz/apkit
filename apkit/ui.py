@@ -131,6 +131,9 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self._theme_gen, self._page_gen, self._theme_hooks = 0, {}, []
         self._alert_title = False
         self._prebuild: list[str] = []
+        self._last_input = 0.0
+        for ev in ("<Motion>", "<Key>", "<Button>", "<MouseWheel>"):
+            self.bind_all(ev, self._note_input, add="+")
 
         self.init_apps()
         self.init_device()
@@ -144,6 +147,22 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.after(20, self._startup)
 
     # ------------------------------------------------------------------ arranque
+    def _splash_pump(self):
+        """Durante o arranque deixa a animação do ecrã inicial andar entre os passos pesados da construção."""
+        sp = getattr(self, "_splash", None)
+        if sp is None or getattr(self, "_pumping", False):
+            return
+        self._pumping = True
+        try:
+            sp.update()
+        except tk.TclError:
+            pass
+        finally:
+            self._pumping = False
+
+    def _note_input(self, _e=None):
+        self._last_input = time.time()
+
     def _startup(self):
         try:
             self.build_ui()
@@ -182,19 +201,19 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self._page_gen[pid] = self._theme_gen
 
     def _wait_splash(self):
+        """O ecrã inicial só fica o mínimo (splash.DURATION) e sai logo que a 1.ª página está pronta. Enquanto espera,
+        constrói outras páginas só se sobrar tempo dentro desse mínimo; o resto é feito depois, com a janela já aberta."""
         sp = self._splash
-        # enquanto o ecrã inicial está à vista, constrói as outras páginas (uma por ciclo): a 1.ª visita a cada
-        # separador deixa de custar 0,2–1 s; o utilizador já está à espera do arranque de qualquer forma
-        if sp and self._prebuild and sp.elapsed < splashmod.DURATION + 8:
+        if sp and self._prebuild and sp.elapsed < splashmod.DURATION - 0.25:
             pid = self._prebuild.pop(0)
             try:
                 self.ensure_page(pid)
             except Exception:
                 log.exception("pré-construção de %s", pid)
-            self.after(5, self._wait_splash)
+            self.after(2, self._wait_splash)
             return
         if sp and sp.elapsed < splashmod.DURATION:
-            self.after(30, self._wait_splash)
+            self.after(15, self._wait_splash)
             return
         if sp:
             sp.finish()
@@ -203,7 +222,9 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.deiconify()
         self.lift()
         self.focus_force()
+        log.info("janela principal visível %.2f s depois do ecrã inicial", time.time() - sp.t0 if sp else 0)
         self.after(300, self.after_first_show)
+        self.after(1200, self._idle_prebuild)
 
     def logical_screen(self) -> tuple[int, int]:
         """Tamanho do ecrã em píxeis lógicos (o CTk multiplica as geometrias pela escala do Windows)."""
@@ -365,7 +386,9 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             self.main.grid(row=0, column=0, sticky="nsew")
             self.main.rowconfigure(0, weight=1)
             self.main.columnconfigure(0, weight=1)
+            self._splash_pump()
             self.build_mirror_column(self.body)
+            self._splash_pump()
             bottom = ctk.CTkFrame(self, fg_color=th.BAR, corner_radius=0, height=30)
             bottom.grid(row=2, column=0, sticky="ew")
             bottom.grid_propagate(False)
@@ -382,7 +405,9 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             if target not in ("device", "apps", "errors", "files", "settings"):
                 target = "apps"
             self.page = ""
+            self._splash_pump()
             self.show_page(target)
+            self._splash_pump()
             self.render_all()
             if not getattr(self, "_splash", None):  # reconstrução (tema/idioma): refaz as outras páginas em segundo plano
                 self._prebuild = [p for p in ("apps", "device", "errors", "files", "settings") if p not in self.pages]
@@ -391,15 +416,19 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             self._building = False
 
     def _idle_prebuild(self):
-        """Uma página por vez, só se a interface estiver parada (sem diálogos nem janela a ser mexida)."""
+        """Constrói as páginas que faltam, uma de cada vez, só quando o utilizador está parado (sem rato/teclado há ~1 s)."""
         if self._stop.is_set() or not self._prebuild:
+            return
+        idle = time.time() - getattr(self, "_last_input", 0.0)
+        if idle < 1.0:
+            self.after(400, self._idle_prebuild)
             return
         try:
             self.ensure_page(self._prebuild.pop(0))
         except Exception:
             log.exception("pré-construção")
         if self._prebuild:
-            self.after(300, self._idle_prebuild)
+            self.after(500, self._idle_prebuild)
 
     def logical_width(self) -> int:
         return int(self.winfo_width() / (self._get_window_scaling() or 1.0))
