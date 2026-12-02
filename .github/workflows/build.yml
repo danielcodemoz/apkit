@@ -70,6 +70,10 @@ jobs:
             --add-data "NOTICE;." --add-data "THIRD-PARTY-NOTICES.md;." `
             main.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verificar os ícones embutidos no .exe (10 tamanhos, iguais ao .ico do APKit)
+        run: |
+          python -m pip install pefile
+          python tools/check_exe_icon.py dist/APKit.exe
       - name: Autoverificação (scrcpy+adb incluídos, licenças, interface)
         shell: pwsh
         run: |

@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.2.6] - 2026-12-02
+
+Corrige o ícone da janela/barra de tarefas e deixa a interface mais fluida (sem mudar funções).
+
+### Ícone da janela e da barra de tarefas
+- **Causa:** o CustomTkinter põe o ícone azul dele («CTk») 200 ms depois de criar cada janela, a não ser que se chame
+  `iconbitmap(<ficheiro>)` antes; o APKit só definia o ícone-padrão da classe, que perde para esse. O `.exe` já tinha o ícone
+  certo (10 tamanhos); só a janela, a barra de título e o botão da barra de tarefas mostravam o azul.
+- **Correcção:** o ícone azul do CustomTkinter foi substituído pelo do APKit em **todas** as janelas (principal, diálogos, guias);
+  a janela principal aplica-o logo à cabeça e envia `WM_SETICON` pequeno + grande ao Windows. Mesma caixa amarela no `.exe`, na
+  barra de título, na barra de tarefas, no Alt+Tab e no atalho.
+- O identificador da aplicação (AppUserModelID) mudou para `APKit.DesktopApp.2`, para o Windows não reutilizar associações antigas.
+- A CI verifica que o `.exe` tem embutidos os 10 tamanhos, iguais ao `.ico` (`tools/check_exe_icon.py`).
+- **Se o ícone antigo persistir** (o Windows guarda uma cache): fechar o APKit, desafixar e voltar a fixar o atalho, e reiniciar o
+  Explorador de ficheiros (Gestor de Tarefas › Explorador do Windows › Reiniciar) ou limpar a cache de ícones (apagar
+  `%LOCALAPPDATA%\IconCache.db` e `%LOCALAPPDATA%\Microsoft\Windows\Explorer\iconcache_*.db` com o Explorador fechado, e voltar a abri-lo).
+  Convém também extrair o zip para uma pasta nova.
+
+### Interface mais fluida (sem mudar funções)
+- O ícone (`.ico` + 20 imagens) deixou de ser regenerado em cada arranque (cache em memória e em disco); o monitor em segundo plano
+  já não chama o Tk; o `scrcpy --version` e a procura das ferramentas correm fora da UI e são pré-aquecidos; o espelhamento usa o
+  caminho já em cache.
+- Páginas pesadas (Telemóvel, Definições) constroem-se por fatias a seguir ao primeiro desenho, e o registo de arrastar-e-largar
+  é feito em lotes; qualquer acção que precise dos controlos diferidos completa-os primeiro.
+- **Medido só em ambiente simulado** (Linux/Xvfb, adb e scrcpy falsos; não em Windows nem telemóvel reais; mediana de 3), v0.2.5 → v0.2.6:
+  construção da janela 0,98 s → 0,32 s; clique→ecrã visível na 1.ª visita: Telemóvel 1,06 s → 0,27 s, Definições 1,13 s → 0,41 s
+  (Erros/Ficheiros/Apps sem alteração relevante); maior bloqueio da UI no arranque 1,15 s → 0,50 s; arranque até à janela pronta
+  2,7 s → 2,0 s. Chamadas adb por segundo: sem alteração (≈0,3–0,5/s, o mesmo intervalo de polling, por fiabilidade).
+
 ## [0.2.5] - 2026-12-02
 
 Resposta ao teste da v0.2.4 no OPPO A40 real: o ecrã aparece e o painel funciona; faltava fluidez, ecrã inteiro com vídeo

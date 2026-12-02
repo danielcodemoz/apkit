@@ -94,6 +94,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
     def __init__(self):
         super().__init__()
         self.withdraw()
+        icon.install_ctk_patch()
         icons.refresh()  # imagens de um Tk anterior (testes/reinício na mesma sessão) deixam de existir: repintar do zero
         self.cfg = cfgmod.load_config()
         set_lang(self.cfg.lang)
@@ -178,11 +179,22 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         except Exception:
             log.exception("startup")
         threading.Thread(target=self._monitor_loop, daemon=True).start()
+        threading.Thread(target=self._warm_tools, daemon=True).start()
         self.after(50, self._pump)
         self.after(1000, self._tick)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._prebuild = [p for p in ("device", "errors", "files", "settings") if p not in self.pages]
         self._wait_splash()
+
+    def _warm_tools(self):
+        """Aquece em segundo plano o que a interface precisaria de ir buscar a um subprocesso/disco no 1.º clique (versão do
+        scrcpy na abertura do ecrã e nas Definições, localização do adb/scrcpy)."""
+        try:
+            tools.find_tool("adb")
+            if tools.find_tool("scrcpy"):
+                tools.scrcpy_version()
+        except Exception:
+            log.exception("warm_tools")
 
     def ensure_page(self, pid: str):
         """Constrói a página uma só vez (fica em cache: mudar de separador depois disso só mostra/esconde)."""
@@ -195,6 +207,41 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             self._page_gen[pid] = self._theme_gen
             log.info("página %s construída em %.0f ms", pid, (time.perf_counter() - t0) * 1000)
         return self.pages[pid]
+
+    # -- construção em fatias: as páginas pesadas (Definições ~1 s, Dispositivo ~1 s) constroem primeiro o que se vê e deixam o
+    # resto para fatias de ~0,2–0,4 s, para a interface nunca ficar parada mais do que isso e o clique responder logo.
+    def defer_build(self, frame, steps):
+        q = getattr(self, "_deferred", None)
+        if q is None:
+            q = self._deferred = []
+        q.extend((frame, fn) for fn in steps)
+        if len(q) == len(steps):
+            self.after(10, self._run_deferred)
+
+    def _run_deferred(self):
+        q = getattr(self, "_deferred", [])
+        if self._stop.is_set():
+            return
+        if q:
+            frame, fn = q.pop(0)
+            try:
+                if frame.winfo_exists():
+                    fn()
+            except Exception:
+                log.exception("construção diferida")
+        if q:
+            self.after(10, self._run_deferred)
+
+    def flush_deferred(self):
+        """Termina já o que ficou por construir (testes, verificação de layout, e acções que precisam desses controlos)."""
+        q = getattr(self, "_deferred", [])
+        while q:
+            frame, fn = q.pop(0)
+            try:
+                if frame.winfo_exists():
+                    fn()
+            except Exception:
+                log.exception("construção diferida")
 
     def _recolor_page(self, pid, pg):
         pg.configure(fg_color=th.BG)
@@ -298,12 +345,14 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         try:
             from PIL import ImageTk
 
-            ico = icon.save_ico(paths.appdata() / "apkit.ico")
+            icon.ico_path()  # escreve o .ico só se ainda não existir (antes era a cada arranque: ~1 s)
             # vários tamanhos: o Tk/Windows escolhe o mais próximo para a barra de tarefas, Alt+Tab e a barra de título
-            self._icon_phs = [ImageTk.PhotoImage(icon.make_icon(s)) for s in (16, 24, 32, 48, 64, 128, 256)]
+            self._icon_phs = [ImageTk.PhotoImage(icon.make_icon(s)) for s in (16, 32, 48, 128)]
             self.iconphoto(True, *self._icon_phs)
             if os.name == "nt":
-                self.after(250, lambda: self.iconbitmap(default=str(ico)))
+                icon.apply_window_icon(self)  # já: o CTk só põe o ícone azul dele se ainda ninguém chamou iconbitmap
+                self.after(120, lambda: icon.apply_window_icon(self))  # e outra vez depois de a janela existir e de o tema/barra de título mudarem
+                self.after(700, lambda: icon.apply_window_icon(self))
         except Exception:
             log.exception("icon")
 
@@ -672,10 +721,9 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
     VERSIONS_SEC, LIVE_SEC, PIDS_SEC, ORIENT_SEC = 30.0, 8.0, 15.0, 5.0
 
     def _poll_interval(self) -> float:
-        try:
-            return self.POLL_SEC_HIDDEN if self.state() == "iconic" else self.POLL_SEC
-        except Exception:
-            return self.POLL_SEC
+        # Corre na thread do monitor: NÃO pode chamar o Tk (self.state()) daqui; cada chamada cruzava para a thread da interface
+        # e esperava por ela. O estado «minimizada» é lido no _tick (thread da interface) e guardado em _iconic.
+        return self.POLL_SEC_HIDDEN if getattr(self, "_iconic", False) else self.POLL_SEC
 
     def _monitor_loop(self):
         while not self._stop.is_set():
@@ -834,6 +882,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
 
     def _tick(self):
         try:
+            self._iconic = self.state() == "iconic"
             self.mirror_tick()
             self.record_tick()
             self.guide_tick()
@@ -893,6 +942,7 @@ def main():
     log.info("APKit %s a arrancar", __version__)
     from . import embed
 
+    icon.install_ctk_patch()
     icon.set_app_id()  # antes de qualquer janela: a barra de tarefas mostra o ícone do APKit, não o do Python
     embed.enable_mixed_dpi_hosting()  # antes de criar a janela: deixa-a hospedar o scrcpy (outro processo) com SetParent
     app = App()

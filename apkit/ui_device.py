@@ -95,6 +95,12 @@ class DeviceMixin:
             self.spark[k] = sp
         btn(b2, T("dev.snapshot"), self.cpu_snapshot, "ghost", "pulse", height=28, size=12).pack(anchor="w", pady=(8, 0))
 
+        self.defer_build(f, [lambda: self._build_device_mid(sc), lambda: self._build_device_tail(sc)])
+        self.register_drop(f)
+        self.render_device()
+
+    def _build_device_mid(self, sc):
+        """Interruptores rápidos e testes/predefinições (construídos logo a seguir ao resto: ver App.defer_build)."""
         # --- interruptores rápidos
         c3, b3 = self._section(sc, T("dev.quick"), "bolt")
         c3.grid(row=1, column=0, sticky="nsew", padx=6, pady=6)
@@ -135,7 +141,11 @@ class DeviceMixin:
             b = btn(pr, T(key), lambda k=key: self.apply_preset(k), "secondary", ic, height=30, size=12)
             pr.add(b)
         label(b4, T("tests.net_note"), 11, color=th.FAINT, wraplength=380, justify="left").pack(anchor="w", pady=(8, 0))
+        for c in (c3, c4):
+            self.register_drop(c)
 
+    def _build_device_tail(self, sc):
+        """Ligação, macros e terminal: abaixo da dobra; construídos logo a seguir ao resto (ver App.defer_build)."""
         # --- abrir link
         c5, b5 = self._section(sc, T("dev.link"), "link")
         c5.grid(row=2, column=0, sticky="nsew", padx=6, pady=6)
@@ -181,8 +191,8 @@ class DeviceMixin:
         trash.pack(side="left", padx=(6, 0))
         tip(trash, T("term.clear"))
         label(b7, T("ex.term_hint"), 12, color=th.FAINT, wraplength=420, justify="left").pack(anchor="w", pady=(6, 0))
-        self.register_drop(f)
-        self.render_device()
+        for c in (c5, c6, c7):
+            self.register_drop(c)
 
     def _section(self, parent, title, ic):
         c = card(parent)
@@ -380,12 +390,14 @@ class DeviceMixin:
 
     # ------------------------------------------------------------------ ligações
     def open_link(self):
+        self.flush_deferred()
         uri = self.link_entry.get().strip()
         if not uri or not self.need_device():
             return
         self.bg(lambda: self.adb.start_activity("", action="android.intent.action.VIEW", uri=uri, restrict_to_app=False), self._start_done)
 
     def paste_text(self):
+        self.flush_deferred()
         txt = self.paste_entry.get()
         if not txt or not self.need_device():
             return
@@ -472,6 +484,7 @@ class DeviceMixin:
 
     # ------------------------------------------------------------------ terminal
     def term_write(self, text: str):
+        self.flush_deferred()
         self.term_out.configure(state="normal")
         self.term_out.insert("end", text.rstrip("\n") + "\n")
         n = int(float(self.term_out.index("end-1c").split(".")[0]))
@@ -481,11 +494,13 @@ class DeviceMixin:
         self.term_out.configure(state="disabled")
 
     def term_clear(self):
+        self.flush_deferred()
         self.term_out.configure(state="normal")
         self.term_out.delete("1.0", "end")
         self.term_out.configure(state="disabled")
 
     def term_nav(self, d: int):
+        self.flush_deferred()
         if not self.term_hist:
             return
         self.term_pos = max(0, min(len(self.term_hist), self.term_pos + d))
@@ -494,6 +509,7 @@ class DeviceMixin:
             self.term_in.insert(0, self.term_hist[self.term_pos])
 
     def term_examples(self):
+        self.flush_deferred()
         """Painel «Exemplos»: clicar num comando mete-o na linha do terminal (não corre sozinho; carregas em Executar)."""
         items = [(c, examples.lang_desc((c, p, e))) for c, p, e in examples.TERMINAL]
 
@@ -506,6 +522,7 @@ class DeviceMixin:
         widgets.ExamplesPanel(self.term_ex_btn, T("ex.term_title"), items, pick, 560, T("ex.term_sub"))
 
     def term_run(self):
+        self.flush_deferred()
         cmd = self.term_in.get().strip()
         if not cmd:
             return

@@ -128,6 +128,7 @@ def check_alignment(root, tol: int = 2) -> list[str]:
 
 def check(root, min_overlap: int = 6) -> list[str]:
     """Devolve uma lista de problemas (vazia = tudo certo)."""
+    getattr(root, "flush_deferred", lambda: None)()  # páginas construídas em fatias: verificar a página completa
     root.update_idletasks()
     issues: list[str] = check_alignment(root)
     rx0, ry0, rx1, ry1 = _rect(root)
