@@ -131,8 +131,9 @@ class SettingsMixin:
             sw.pack(side="left", padx=4)
             self._swatches[name] = sw
             tip(sw, T("acc." + name))
-        self._accent_note = label(ar, T("set.accent_note", theme=self.theme_label(self.cfg.theme)), 11, color=th.FAINT)
-        self._accent_note.pack(side="left", padx=12)
+        self._accent_note = label(b, T("set.accent_note", theme=self.theme_label(self.cfg.theme)), 12, color=th.FAINT,
+                                  wraplength=560, justify="left")
+        self._accent_note.pack(anchor="w", pady=(6, 0))
         self.on_theme(self.settings_retheme)
         lg = ctk.CTkFrame(b, fg_color="transparent")
         lg.pack(fill="x", pady=(12, 0))

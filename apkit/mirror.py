@@ -485,6 +485,14 @@ class MirrorSession:
         self._root = self.win.root_of(frame.winfo_id())
         if self.method == "overlay":
             self.win.set_owner(self.hwnd, self._root)
+        elif self.method == "setparent_root":  # mudou a janela de topo: pendura-se na nova
+            x, y, cw, ch = self._host_geom()
+            lx, ly = self.win.screen_to_client(self._root, x, y)
+            ok, why = self.win.to_child(self.hwnd, self._root, lx, ly, cw, ch, top=True)
+            self._set_size = (cw, ch)
+            if not ok:
+                self._rec("setparent_root", False, "ecrã inteiro: " + why)
+                return False
         self.sync(self.visible, force=True)
         return True
 

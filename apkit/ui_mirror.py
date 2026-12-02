@@ -106,7 +106,7 @@ class MirrorMixin:
         self.empty = None
         if emb:
             self.mir_area.grid(row=2, column=0, sticky="nsew", padx=10, pady=(6, 2))
-            self.mir_area.bind("<Configure>", lambda e: self.layout_mirror())
+            self.mir_area.bind("<Configure>", lambda e: self._soon_layout())
             self._build_empty_state()
         self.m_hint = None
         if not emb:
@@ -502,6 +502,15 @@ class MirrorMixin:
             ms = int(max(120, min(900, (time.time() - p0[2]) * 1000)))
             self.bg(lambda: self.adb.swipe(a[0], a[1], b[0], b[1], ms), None)
 
+    def _soon_layout(self):
+        """Redimensionar a janela dispara muitos <Configure>: o ecrã do telemóvel recalcula-se uma só vez por ciclo."""
+        if getattr(self, "_lay_job", None) is None:
+            self._lay_job = self.after_idle(self._do_layout)
+
+    def _do_layout(self):
+        self._lay_job = None
+        self.layout_mirror()
+
     def layout_mirror(self):
         """(Só modo incorporado) mantém a proporção do telemóvel dentro da coluna."""
         if not self.embedded_mode() or not hasattr(self, "mir_area") or not self.mir_area.winfo_exists():
@@ -645,7 +654,7 @@ class MirrorMixin:
         if self._fs_win is not None:
             return self.exit_fullscreen()
         s = self.msession
-        if not (s and s.state == "embedded"):
+        if not (s and s.state == "embedded") or s.method == "capture":  # a captura só vive na coluna
             self.toast(T("msg.fs_unavailable"), "warn", 4)
             return
         w = tk.Toplevel(self)
