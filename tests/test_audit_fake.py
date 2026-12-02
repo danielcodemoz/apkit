@@ -49,3 +49,39 @@ def test_is_dir(adb, tmp_path):
     assert adb.is_dir("/sdcard/Download") is True
     assert adb.is_dir("/sdcard/Download/f.txt") is False
     assert adb.is_dir("/sdcard/nao existe") is False
+
+
+def test_install_test_only_needs_dash_t(adb, tmp_path):
+    import json
+
+    from test_adbclient import make_apk
+
+    apk = make_apk(tmp_path, "com.test.only", "1.0", 1)
+    (tmp_path / "st").mkdir(exist_ok=True)
+    (tmp_path / "st" / "state.json").write_text(json.dumps(
+        {"mode": "device", "installed": {}, "running": {}, "logs": [], "test_only": {"com.test.only": True}}))
+    r = adb.install(apk)
+    assert not r.ok and r.code == "INSTALL_FAILED_TEST_ONLY"
+    assert adb.install(apk, test_only=True).ok
+
+
+def test_recorder_tick_does_not_spawn_while_finish_holds_the_lock(adb):
+    import time as _t
+
+    from apkit.adbclient import Recorder
+
+    rec = Recorder(adb, "t", (720, 1612))
+    spawned = []
+
+    class P:
+        def poll(self):
+            return 0
+
+    rec.segments = [{"proc": P(), "out": [], "t0": _t.time() - 1000, "remote": "/sdcard/x.mp4"}]
+    rec.attempt = {"size": "", "rate": "1", "dir": "/sdcard"}
+    rec._spawn = lambda att, i: spawned.append(i) or {"proc": P(), "out": [], "t0": _t.time(), "remote": "/sdcard/y.mp4"}
+    with rec._lock:  # finish() em curso
+        rec.tick()
+    assert spawned == [] and len(rec.segments) == 1
+    rec.tick()  # sem finish(): passa ao segmento seguinte
+    assert spawned == [2] and len(rec.segments) == 2

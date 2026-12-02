@@ -253,6 +253,11 @@ N.update({
     "msg.screen_copied_path": ("Imagem guardada em {path} (o caminho foi copiado).", "Image saved to {path} (path copied)."),
     "msg.settings_fail": ("Não consegui abrir as definições da app.", "Could not open the app settings."),
     "msg.settings_opened": ("Definições abertas no telemóvel.", "Settings opened on the phone."),
+    "btn.install_test": ("Instalar como app de teste", "Install as a test app"),
+    "dlg.test_only_q": ("Este APK está marcado «só para teste» (comum em builds lançadas pelo Android Studio). "
+                        "Queres instalá-lo na mesma (adb install -t)?",
+                        "This APK is marked test-only (common for builds launched from Android Studio). "
+                        "Install it anyway (adb install -t)?"),
     "msg.storage_set": ("Os ficheiros vão para {path}", "Files will go to {path}"),
     "msg.storage_bad": ("Indica o caminho completo da pasta (por exemplo C:\\Users\\Daniel\\Downloads\\APKit).",
                         "Enter the full folder path (for example C:\\Users\\Daniel\\Downloads\\APKit)."),

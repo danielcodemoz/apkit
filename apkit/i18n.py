@@ -221,6 +221,34 @@ INSTALL_ERRORS: dict[str, dict[str, str]] = {
         "pt": "O APK não está assinado. Assina-o (mesmo que com a chave de debug) e tenta de novo.",
         "en": "The APK is not signed. Sign it (even with the debug key) and try again.",
     },
+    "INSTALL_FAILED_DEPRECATED_SDK_VERSION": {
+        "pt": "O Android 14 ou mais recente recusa apps feitas para uma versão muito antiga do Android (targetSdk abaixo de 24). "
+              "Compila a app com um targetSdk mais recente ou, só para testes, instala pelo terminal com "
+              "«adb install --bypass-low-target-sdk-block ficheiro.apk».",
+        "en": "Android 14 or newer refuses apps built for a very old Android version (targetSdk below 24). "
+              "Rebuild with a newer targetSdk or, for testing only, install from a terminal with "
+              "“adb install --bypass-low-target-sdk-block file.apk”.",
+    },
+    "INSTALL_FAILED_ABORTED": {
+        "pt": "A instalação foi cancelada. Olha para o ecrã do telemóvel: o OPPO pode ter pedido confirmação "
+              "(ou a verificação de segurança recusou). Tenta de novo e aceita no telemóvel.",
+        "en": "The install was cancelled. Look at the phone screen: OPPO may have asked for confirmation "
+              "(or the security scan refused). Try again and accept on the phone.",
+    },
+    "INSTALL_FAILED_VERIFICATION_FAILURE": {
+        "pt": "A verificação de segurança do telemóvel (Play Protect / OPPO) recusou o APK. No telemóvel escolhe "
+              "«Instalar mesmo assim» ou desliga a verificação de apps por USB nas Opções de programador.",
+        "en": "The phone's security check (Play Protect / OPPO) refused the APK. On the phone choose "
+              "“Install anyway” or turn off app verification over USB in Developer options.",
+    },
+    "INSTALL_FAILED_INVALID_APK": {
+        "pt": "O APK está inválido ou incompleto. Compila-o outra vez e confirma que o ficheiro não ficou cortado.",
+        "en": "The APK is invalid or incomplete. Rebuild it and check the file was not truncated.",
+    },
+    "INSTALL_PARSE_FAILED_NOT_APK": {
+        "pt": "O ficheiro não é um APK válido. Se for um .aab, usa o bundletool para gerar um .apks.",
+        "en": "The file is not a valid APK. If it is an .aab, use bundletool to build an .apks.",
+    },
     "INSTALL_FAILED_ALREADY_EXISTS": {
         "pt": "A app já existe no telemóvel. Tenta desinstalar primeiro.",
         "en": "The app already exists on the phone. Try uninstalling it first.",

@@ -200,6 +200,9 @@ def main(argv):
             out("Failure [INSTALL_PARSE_FAILED_NOT_APK: bad]")
             return 1
         inst = s["installed"].get(info.package)
+        if s.get("test_only", {}).get(info.package) and "-t" not in flags:
+            out("adb: failed to install %s: Failure [INSTALL_FAILED_TEST_ONLY: installPackageLI]" % files[0])
+            return 1
         if s.get("restricted"):
             out("adb: failed to install %s: Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled by user]" % files[0])
             return 1

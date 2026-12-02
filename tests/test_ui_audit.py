@@ -125,3 +125,31 @@ def test_settings_reject_relative_storage_dir(app):
     assert paths.storage_root() == before and app.cfg.storage_dir == ""
     app.apply_storage(str(Path(os.environ["APKIT_HOME"]) / "meus ficheiros"))
     assert paths.storage_root().name == "meus ficheiros"
+
+
+def test_paused_log_buffer_is_bounded(app):
+    cap = app.pending.maxlen
+    assert cap and cap == app.cfg.log_max_lines
+    app.paused = True
+    for i in range(cap + 50):
+        app.add_log("info", "linha %d" % i, "Tag", "")
+    assert len(app.pending) == cap and len(app.log_store) <= cap
+
+
+def test_test_only_apk_offers_install_with_dash_t(app, monkeypatch, tmp_path):
+    from test_adbclient import make_apk
+
+    apk = make_apk(tmp_path, "com.test.only", "1.0", 1)
+    st = json.loads(app.state_file.read_text())
+    st["test_only"] = {"com.test.only": True}
+    app.state_file.write_text(json.dumps(st))
+    asked = []
+
+    def fake_dialog(title, msg, buttons=None):
+        asked.append(msg)
+        return "yes" if buttons and buttons[0][0] == "yes" else "ok"
+
+    monkeypatch.setattr(app, "dialog", fake_dialog)
+    app.install_apk(apk)
+    assert wait_until(app, lambda: "com.test.only" in json.loads(app.state_file.read_text())["installed"], 20)
+    assert any("-t" in m for m in asked)

@@ -369,7 +369,8 @@ class AppsMixin:
         self._versions_due = 0
         self._wake.set()
 
-    def _install_work(self, path: str, dg: bool, uninstall_first: bool = False, keep_data: bool = False):
+    def _install_work(self, path: str, dg: bool, uninstall_first: bool = False, keep_data: bool = False,
+                      test_only: bool = False):
         """Executado numa thread. Devolve (info, resultado)."""
         plan = None
         try:
@@ -384,13 +385,13 @@ class AppsMixin:
             if uninstall_first:  # só depois de o APK/pacote ter sido lido com sucesso (acima)
                 self.adb.uninstall(info.package, keep_data=keep_data)
             if plan:
-                res = self.adb.install_multiple(plan.apks, dg)
+                res = self.adb.install_multiple(plan.apks, dg, test_only)
                 if res.ok:
                     for local, remote in plan.obbs:
                         self.adb.shell("mkdir", "-p", remote.rsplit("/", 1)[0], timeout=10)
                         self.adb.push(local, remote)
             else:
-                res = self.adb.install(path, dg)
+                res = self.adb.install(path, dg, test_only)
         finally:
             if plan:
                 plan.cleanup()
@@ -437,7 +438,7 @@ class AppsMixin:
 
         self.bg(work, done)
 
-    def install_apk(self, path: str, then=None, downgrade=None, uninstall_first: bool = False):
+    def install_apk(self, path: str, then=None, downgrade=None, uninstall_first: bool = False, test_only: bool = False):
         then = then or (lambda: None)
         if not self.need_device():
             return then()
@@ -470,7 +471,7 @@ class AppsMixin:
                 return then()
             self.install_failed(info, path, res, dg, then)
 
-        self.bg(lambda: self._install_work(path, dg, uninstall_first), done)
+        self.bg(lambda: self._install_work(path, dg, uninstall_first, test_only=test_only), done)
 
     def install_failed(self, info, path, res, dg, then):
         code = res.code
@@ -484,6 +485,11 @@ class AppsMixin:
                               [("yes", T("btn.install_downgrade"), "primary"), ("no", T("btn.cancel"), "ghost")])
             if ans == "yes":
                 return self.install_apk(path, then=then, downgrade=True)
+        elif code == "INSTALL_FAILED_TEST_ONLY":
+            ans = self.dialog(T("dlg.install_failed"), T("dlg.test_only_q"),
+                              [("yes", T("btn.install_test"), "primary"), ("no", T("btn.cancel"), "ghost")])
+            if ans == "yes":
+                return self.install_apk(path, then=then, downgrade=dg, test_only=True)
         else:
             msg = install_error_text(code) or T("err.generic", raw=res.raw[-400:] or "-")
             kind = parsers.classify_adb_error(res.raw or "")
