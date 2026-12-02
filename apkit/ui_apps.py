@@ -1,6 +1,7 @@
 """Aba «Apps»: lista de cartões, instalação (APK, .apks/.xapk, vários de uma vez) e menu «⋯ Mais»."""
 from __future__ import annotations
 
+import collections
 import logging
 import re
 import tkinter as tk
@@ -132,7 +133,7 @@ class AppsMixin:
         self.cards: dict[str, AppCard] = {}
         self._drop_queue: list[str] = []
         self._dnd = False
-        self._menus: list[PopupMenu] = []
+        self._menus: collections.deque = collections.deque(maxlen=16)  # só os últimos (cada menu é recriado ao abrir)
         self.running_pkgs: set[str] = set()
 
     # ------------------------------------------------------------------ página

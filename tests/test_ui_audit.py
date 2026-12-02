@@ -153,3 +153,7 @@ def test_test_only_apk_offers_install_with_dash_t(app, monkeypatch, tmp_path):
     app.install_apk(apk)
     assert wait_until(app, lambda: "com.test.only" in json.loads(app.state_file.read_text())["installed"], 20)
     assert any("-t" in m for m in asked)
+
+
+def test_menu_registry_is_bounded(app):
+    assert app._menus.maxlen
