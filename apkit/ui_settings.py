@@ -132,7 +132,7 @@ class SettingsMixin:
             self._swatches[name] = sw
             tip(sw, T("acc." + name))
         self._accent_note = label(b, T("set.accent_note", theme=self.theme_label(self.cfg.theme)), 12, color=th.FAINT,
-                                  wraplength=560, justify="left")
+                                  wraplength=420, justify="left")
         self._accent_note.pack(anchor="w", pady=(6, 0))
         self.on_theme(self.settings_retheme)
         lg = ctk.CTkFrame(b, fg_color="transparent")
@@ -336,11 +336,11 @@ class SettingsMixin:
         self.storage_e.pack(side="left", fill="x", expand=True)
         self.storage_e.insert(0, str(paths.storage_root()))
         btn(r, "", self.pick_storage, "tool", "folder", height=34).pack(side="left", padx=(6, 0))
-        r2 = ctk.CTkFrame(b, fg_color="transparent")
+        r2 = Flow(b)
         r2.pack(fill="x", pady=(8, 0))
-        btn(r2, T("set.storage_save"), self.save_storage, "secondary", "check", height=32, size=12).pack(side="left")
-        btn(r2, T("set.storage_default"), lambda: self.apply_storage(""), "ghost", "undo", height=32, size=12).pack(side="left", padx=6)
-        btn(r2, T("btn.open_folder"), lambda: self.open_folder(paths.storage_root()), "ghost", "folder", height=32, size=12).pack(side="left")
+        r2.add(btn(r2, T("set.storage_save"), self.save_storage, "secondary", "check", height=32, size=12))
+        r2.add(btn(r2, T("set.storage_default"), lambda: self.apply_storage(""), "ghost", "undo", height=32, size=12))
+        r2.add(btn(r2, T("btn.open_folder"), lambda: self.open_folder(paths.storage_root()), "ghost", "folder", height=32, size=12))
 
     def choose_mirror_mode(self, value: str):
         mode = "embedded" if value == T("set.mode_embedded") else "window"

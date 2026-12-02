@@ -59,7 +59,7 @@ class DeviceMixin:
         self.info_grid.columnconfigure(1, weight=1)
         for i, (k, tk_) in enumerate(keys):
             label(self.info_grid, T(tk_), 12, color=th.MUTED).grid(row=i, column=0, sticky="w", pady=2)
-            v = label(self.info_grid, "—", 13)
+            v = label(self.info_grid, "—", 13, wraplength=170, justify="left")
             v.grid(row=i, column=1, sticky="w", padx=14, pady=2)
             self.info_vals[k] = v
 
@@ -106,12 +106,12 @@ class DeviceMixin:
             sw = switch(b3, T(key), v, command=lambda k=k: self.on_quick(k))
             sw.pack(anchor="w", pady=5)
             self.qsw[k] = sw
-        rot = ctk.CTkFrame(b3, fg_color="transparent")
-        rot.pack(anchor="w", pady=(6, 0))
-        label(rot, T("q.orientation"), 12, color=th.MUTED).pack(side="left", padx=(0, 8))
+        label(b3, T("q.orientation"), 12, color=th.MUTED).pack(anchor="w", pady=(8, 2))
+        rot = Flow(b3)
+        rot.pack(fill="x")
         for txt, mode in (("0°", "0"), ("90°", "1"), ("180°", "2"), ("270°", "3")):
-            btn(rot, txt, lambda m=mode: self.bg(lambda: self.adb.set_rotation(m), lambda r: self.toast(T("msg.done"), "ok", 2)),
-                "secondary", height=28, size=12, width=50).pack(side="left", padx=2)
+            rot.add(btn(rot, txt, lambda m=mode: self.bg(lambda: self.adb.set_rotation(m), lambda r: self.toast(T("msg.done"), "ok", 2)),
+                        "secondary", height=28, size=12, width=50))
 
         # --- testes / predefinições
         c4, b4 = self._section(sc, T("dev.tests"), "palette")
@@ -179,7 +179,7 @@ class DeviceMixin:
         trash = btn(tr, "", self.term_clear, "tool", "trash", height=th.H_MD)
         trash.pack(side="left", padx=(6, 0))
         tip(trash, T("term.clear"))
-        label(b7, T("ex.term_hint"), 12, color=th.FAINT).pack(anchor="w", pady=(6, 0))
+        label(b7, T("ex.term_hint"), 12, color=th.FAINT, wraplength=420, justify="left").pack(anchor="w", pady=(6, 0))
         self.register_drop(f)
         self.render_device()
 

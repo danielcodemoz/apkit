@@ -77,7 +77,8 @@ class MirrorMixin:
         self.m_sub = label(head, "", 13, color=th.MUTED)
         self.m_sub.grid(row=1, column=0, sticky="ew")
         self.m_sub.configure(wraplength=self._col_w - 130, justify="left")
-        self.close_btn = btn(head, T("mir.close_btn"), self.toggle_mirror, "ghost", "x", height=th.H_SM, size=13)
+        self.close_btn = btn(head, T("btn.close"), self.toggle_mirror, "ghost", "x", height=th.H_SM, size=13)
+        tip(self.close_btn, T("mir.close_btn"))
         self.close_btn.grid(row=1, column=1, sticky="e")
         self.close_btn.grid_remove()
 
@@ -230,7 +231,7 @@ class MirrorMixin:
                 return
             self._col_w = w
             self.mcol.configure(width=w)
-            for lb, off in ((self.m_sub, 40), (self.m_status, 80), (self.m_detail, 80), (self.m_hint, 40)):
+            for lb, off in ((self.m_sub, 130), (self.m_status, 80), (self.m_detail, 80), (self.m_hint, 40)):
                 if lb is not None:
                     lb.configure(wraplength=w - off)
             if self.embedded_mode():
@@ -522,15 +523,17 @@ class MirrorMixin:
         dw, dh = self.device_wh()
         w, h = parsers.fit_aspect(aw - 2 * pad - 4, ah - 2 * pad - 4, dw, dh)
         W, H = w + 2 * pad, h + 2 * pad
-        self.bezel.configure(width=W, height=H)
-        self.bezel.place(x=(aw - W) // 2, y=max((ah - H) // 2, 0))
+        # os widgets CustomTkinter (bezel, estado vazio) recebem px lógicos; o tk.Frame «host» recebe px físicos
+        sc = self.tk_scale()
+        self.bezel.configure(width=W / sc, height=H / sc)
+        self.bezel.place(x=(aw - W) / 2 / sc, y=max((ah - H) / 2, 0) / sc)
         self.host.place(x=pad, y=pad, width=w, height=h)
         self._box = (w, h)
         if self.empty is not None:
-            self._empty_wrap(w, h)
+            self._empty_wrap(w / sc, h / sc)
             if self._empty_on:
-                self.empty.configure(width=w, height=h)
-                self.empty.place(x=pad, y=pad)
+                self.empty.configure(width=w / sc, height=h / sc)
+                self.empty.place(x=pad / sc, y=pad / sc)
                 self.empty.lift()
         if self.msession:
             self.msession.fit(w, h)
