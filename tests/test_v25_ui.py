@@ -128,8 +128,10 @@ def test_pair_wizard_opens_and_validates_code(tmp_path, monkeypatch):
 def test_settings_has_profiles_and_guide_buttons(tmp_path, monkeypatch):
     a = make_app(tmp_path, monkeypatch)
     try:
+        assert wait_until(a, lambda: hasattr(a, "main"), 20)
         a.show_page("settings")
         pump(a, 0.5)
+        assert "settings" in a.pages
         assert a.cfg.mirror_profile == "equilibrado" and a.cfg.mirror_fps == 60
     finally:
         close_app(a)
