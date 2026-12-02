@@ -19,7 +19,7 @@ RIGHT = (214, 128, 0)        # face da direita (mais escura): contraste forte co
 TAPE = (255, 244, 200)      # fita clara: lê-se como fita-cola sem criar um buraco na caixa
 
 SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
-SS = 16  # sobreamostragem
+SS = 16  # sobreamostragem (nos tamanhos grandes usa-se metade: o custo cresce com o quadrado e não se nota)
 
 
 def _geometry(size: int) -> dict:
@@ -33,9 +33,21 @@ def _geometry(size: int) -> dict:
     return dict(radius=20, half=38, top=12, tape=True, snap=False)
 
 
+_made: dict[int, Image.Image] = {}
+
+
 def make_icon(size: int = 256) -> Image.Image:
+    """Ícone do tamanho pedido (guardado em memória: o arranque pedia os mesmos 20 desenhos várias vezes, ~1,2 s)."""
+    im = _made.get(size)
+    if im is None:
+        im = _made[size] = _draw(size)
+    return im.copy()
+
+
+def _draw(size: int) -> Image.Image:
     g = _geometry(size)
-    S = size * SS
+    ss = SS if size <= 64 else SS // 2
+    S = size * ss
     k = S / 100.0
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -44,7 +56,7 @@ def make_icon(size: int = 256) -> Image.Image:
         """Em tamanhos pequenos alinha o vértice a meio píxel (arestas nítidas em vez de esborratadas)."""
         if not g["snap"]:
             return v * k
-        step = SS / 2
+        step = ss / 2
         return round(v * k / step) * step
 
     def pts(*p):
@@ -150,7 +162,12 @@ def ico_path() -> str:
     if "p" not in _ico_cache:
         from . import paths
 
-        _ico_cache["p"] = str(save_ico(paths.appdata() / "apkit.ico"))
+        from . import __version__
+
+        f = paths.appdata() / ("apkit-%s.ico" % __version__)  # só se escreve uma vez por versão (antes era a cada arranque)
+        if not f.exists() or f.stat().st_size < 1000:
+            save_ico(f)
+        _ico_cache["p"] = str(f)
     return _ico_cache["p"]
 
 

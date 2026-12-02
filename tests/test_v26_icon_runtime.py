@@ -24,7 +24,7 @@ def test_apply_window_icon_uses_iconbitmap_with_our_file(tmp_path, monkeypatch):
     w = FakeWin()
     assert icon.apply_window_icon(w)
     bitmap, default = w.calls[0]
-    assert default is None and bitmap.endswith("apkit.ico") and os.path.exists(bitmap)  # bitmap (da janela), não só default (da classe)
+    assert default is None and bitmap.endswith(".ico") and os.path.exists(bitmap)  # bitmap (da janela), não só default (da classe)
     assert icon.ico_sizes(bitmap) == list(icon.SIZES)
 
 

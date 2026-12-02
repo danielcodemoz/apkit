@@ -32,13 +32,19 @@ class SettingsMixin:
         sc = ctk.CTkScrollableFrame(f, fg_color="transparent", corner_radius=0)
         sc.grid(row=1, column=0, sticky="nsew", padx=(th.PAD - 6, th.PAD - 14), pady=(0, 8))
         sc.columnconfigure((0, 1), weight=1, uniform="s")
+        self._reflow_job = None
         self._build_theme_section(sc)
         self._build_window_section(sc)
-        self._build_mirror_section(sc)
-        self._build_files_section(sc)
-        self._build_system_section(sc)
-        self._reflow_job = None
         sc.bind("<Configure>", lambda e: self._reflow_later(sc))
+
+        def part(fn):
+            def run():
+                fn(sc)
+                self._narrow = None
+                self._reflow(sc)
+            return run
+
+        self.defer_build(f, [part(self._build_mirror_section), part(self._build_files_section), part(self._build_system_section)])
 
     def _reflow_later(self, sc):
         if self._reflow_job:
