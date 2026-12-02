@@ -209,8 +209,14 @@ def test_window_not_found_times_out_to_fallback(monkeypatch):
         sess.proc, sess.cmd, sess.state = d.p, ["--window-borderless"], "starting"
         sess.t0 = time.time() - sess.EMBED_TIMEOUT - 1
         sess.poll()
-        assert called == [False] and sess.fell_back and "não apareceu" in sess.fallback_reason
+        # sem janela do scrcpy para incorporar: a captura de imagens do adb assume (o ecrã continua dentro da coluna)
+        assert sess.method == "capture" and sess.state == "embedded" and not sess.fell_back and called == []
+        assert any(a["method"] == "scrcpy" and not a["ok"] and "não apareceu" in a["detail"] for a in sess.attempts)
     finally:
+        try:
+            sess.capture.stop()
+        except Exception:
+            pass
         d.close()
         root.destroy()
 

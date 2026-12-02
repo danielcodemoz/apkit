@@ -47,8 +47,11 @@ def app(tmp_path, monkeypatch):
     assert wait_until(a, lambda: a.device_ready and a._splash is None, 40)
     yield a
     try:
+        a._stop.set()  # pára o monitor (senão vaza para os testes seguintes e polui o registo do adb falso)
+        a._wake.set()
         a.shutdown_device()
         a.shutdown_mirror()
+        a.shutdown_errors()
         a.destroy()
     except Exception:
         pass
