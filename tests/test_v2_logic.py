@@ -13,6 +13,8 @@ FAKE = str(Path(__file__).parent / "fake" / "adb")
 
 @pytest.fixture()
 def adb(tmp_path, monkeypatch):
+    if os.name == "nt":
+        pytest.skip("adb falso é um script com shebang")
     monkeypatch.setenv("APKIT_ADB", FAKE)
     monkeypatch.setenv("FAKE_ADB_STATE", str(tmp_path / "st"))
     monkeypatch.setenv("APKIT_HOME", str(tmp_path / "home"))

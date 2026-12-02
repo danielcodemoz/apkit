@@ -1,3 +1,4 @@
+import os
 import json
 import zipfile
 
@@ -39,7 +40,7 @@ def test_apks_bundle(tmp_path):
     plan = bundle.plan_install(str(p), ["arm64-v8a"])
     try:
         assert plan.package == "com.example.demo" and plan.version == "3.0"
-        assert [x.rsplit("/", 1)[-1] for x in plan.apks] == ["base-master.apk", "base-arm64_v8a.apk"]
+        assert [os.path.basename(x) for x in plan.apks] == ["base-master.apk", "base-arm64_v8a.apk"]
     finally:
         plan.cleanup()
 
