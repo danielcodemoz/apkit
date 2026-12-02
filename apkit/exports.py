@@ -26,6 +26,9 @@ def _font(size: int):
         return ImageFont.load_default()
 
 
+MAX_CHUNKS_PER_ROW = 4
+MAX_PNG_LINES = 400
+
 KIND_COLORS = {  # (texto, fundo|None)
     "crash": ("#FF8F85", "#3A1E1D"),
     "error": ("#F0A09A", None),
@@ -48,8 +51,12 @@ def render_log_png(rows: list[tuple[str, str]], title: str, subtitle: str, max_r
     for kind, text in rows:
         text = text.replace("\t", "    ")
         chunks = [text[i:i + per] for i in range(0, len(text), per)] or [""]
+        if len(chunks) > MAX_CHUNKS_PER_ROW:  # linhas gigantes (JSON no logcat) não podem esticar a imagem sem fim
+            chunks = chunks[:MAX_CHUNKS_PER_ROW]
+            chunks[-1] = chunks[-1][:-1] + "…"
         for i, c in enumerate(chunks):
             wrapped.append((kind, ("   " if i else "") + c))
+    wrapped = wrapped[-MAX_PNG_LINES:]  # 160 linhas x 5000 caracteres davam uma imagem de ~110 000 px (centenas de MB)
     height = 90 + lh * max(len(wrapped), 1) + 30
     im = Image.new("RGB", (width, height), "#101316")
     d = ImageDraw.Draw(im)

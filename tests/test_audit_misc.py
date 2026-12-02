@@ -131,3 +131,12 @@ def test_bug_bundle_failure_leaves_no_partial_zip(env):
     with pytest.raises(RuntimeError):
         exports.bug_bundle(Boom(), app_name="X", package="", report_text="r", rows=[], device_text="d", screenshot=False)
     assert not list(paths.tmp_dir().glob("bundle_*.zip"))
+
+
+def test_log_png_height_is_bounded_for_huge_lines():
+    from apkit import exports
+
+    rows = [("error", "x" * 5000) for _ in range(160)]
+    im = exports.render_log_png(rows, "t", "s")
+    assert im.height <= 90 + 22 * exports.MAX_PNG_LINES + 30
+    assert im.width == 1400
