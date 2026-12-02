@@ -63,3 +63,36 @@ def test_language_switch():
     assert i18n.T("st.none") == "Sem telemóvel"
     assert "{" not in i18n.T("st.connected", name="OPPO A40") and "OPPO A40" in i18n.T("st.connected", name="OPPO A40")
     assert i18n.install_error_text("INSTALL_FAILED_USER_RESTRICTED").startswith("O telemóvel bloqueou")
+
+
+def test_settings_roundtrip_and_validation(tmp_path, monkeypatch):
+    monkeypatch.setenv("APKIT_APPDATA", str(tmp_path))
+    c = config.load_config()
+    assert c.theme == "dark" and c.window_state == "maximized" and c.right_click == "menu" and c.update_check is False
+    c.theme, c.accent, c.mirror_max_size, c.log_level = "sepia", "rose", 1280, "warn"
+    c.apps[0].fav = True
+    config.save_config(c)
+    c2 = config.load_config()
+    assert (c2.theme, c2.accent, c2.mirror_max_size, c2.log_level) == ("sepia", "rose", 1280, "warn")
+    assert c2.apps[0].fav is True
+    bad = config.Config.from_json({"theme": "neon", "accent": "x", "window_state": "huge", "mirror_max_size": "big",
+                                   "log_max_lines": 1, "update_check": "yes"})
+    assert bad.theme == "dark" and bad.accent == "" and bad.window_state == "maximized"
+    assert bad.mirror_max_size == 1024 and bad.log_max_lines == 500 and bad.update_check is False
+    c2.reset_settings()
+    assert c2.theme == "dark" and c2.accent == "" and c2.apps[0].fav is True
+
+
+def test_every_theme_complete():
+    from apkit import theme
+    need = {"base", "accent", "pt", "en", "bg", "bar", "surface", "surface2", "raised", "border", "text", "muted",
+            "faint", "log", "mirror", "ok", "warn", "err", "err_soft", "err_hover", "crash", "star"}
+    for name, t in theme.THEMES.items():
+        assert need <= set(t), name
+        assert t["base"] in ("dark", "light") and t["accent"] in theme.ACCENTS
+        theme.apply(name)
+        assert theme.resolved_name() == name and theme.BG[0] == t["bg"]
+        for acc in theme.ACCENT_NAMES:
+            theme.apply(name, acc)
+            assert theme.accent_name() == acc
+    theme.apply("dark")
