@@ -4,6 +4,7 @@ from __future__ import annotations
 import collections
 import logging
 import re
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog
@@ -15,7 +16,7 @@ from . import theme as th
 from .adbclient import AdbError
 from .axml import ApkError, read_apk
 from .i18n import T, install_error_text
-from .widgets import F, PopupMenu, btn, card, chip, label, popup_below, switch, tip
+from .widgets import F, PageHeader, PopupMenu, btn, card, chip, label, popup_below, switch, tip
 
 log = logging.getLogger("apkit")
 
@@ -29,6 +30,9 @@ except Exception:  # pragma: no cover
 PKG_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$")
 APK_TYPES = [("APK / APKS / XAPK", "*.apk *.apks *.xapk *.apkm"), ("APK", "*.apk")]
 LOCALES = ["(sistema)", "pt-MZ", "pt-PT", "pt-BR", "en-US", "en-GB", "es-ES", "fr-FR", "sw-TZ", "ar-SA"]
+
+
+SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 
 class AppCard(ctk.CTkFrame):
@@ -60,15 +64,20 @@ class AppCard(ctk.CTkFrame):
         self.v_apk.pack(anchor="e")
         row = ctk.CTkFrame(right, fg_color="transparent")
         row.pack(anchor="e", pady=(8, 0))
-        self.b_install = btn(row, T("btn.install"), lambda: app.install_entry(entry), "primary", "install", height=34)
+        try:  # largura fixa para caber «⠋ A instalar…» sem o botão mexer
+            wmax = int(F(13, "bold").measure("⠋ " + T("btn.installing"))) + 26 + 25
+        except Exception:
+            wmax = 130
+        self.b_install = btn(row, T("btn.install"), lambda: app.install_entry(entry), "primary", "install", width=wmax,
+                             height=th.H_MD)
         self.b_install.pack(side="left", padx=3)
-        self.b_open = btn(row, "", lambda: app.open_app(entry), "tool", "play", height=34)
+        self.b_open = btn(row, "", lambda: app.open_app(entry), "tool", "play", height=th.H_MD)
         self.b_open.pack(side="left", padx=3)
         tip(self.b_open, T("btn.open"))
-        self.b_stop = btn(row, "", lambda: app.stop_app(entry), "tool", "stop", height=34)
+        self.b_stop = btn(row, "", lambda: app.stop_app(entry), "tool", "stop", height=th.H_MD)
         self.b_stop.pack(side="left", padx=3)
         tip(self.b_stop, T("btn.stop"))
-        self.b_more = btn(row, "", lambda: app.app_menu(entry, self.b_more), "tool", "more", height=34)
+        self.b_more = btn(row, "", lambda: app.app_menu(entry, self.b_more), "tool", "more", height=th.H_MD)
         self.b_more.pack(side="left", padx=3)
         tip(self.b_more, T("more.title"))
         self.bind_click(self)
@@ -114,8 +123,10 @@ class AppCard(ctk.CTkFrame):
         inst = app.pkg_info.get(pkg)
         ai = app.apk_info.get(pkg)
         busy = app.busy.get(pkg)
+        self._busy_chip = None
         if busy:
-            chip(self.badges, busy, "warn").pack(side="left", padx=(0, 6))
+            self._busy_chip = chip(self.badges, busy, "warn")
+            self._busy_chip.pack(side="left", padx=(0, 6))
         elif not app.device_ready:
             chip(self.badges, T("badge.offline"), "neutral").pack(side="left", padx=(0, 6))
         elif not inst:
@@ -145,10 +156,28 @@ class AppCard(ctk.CTkFrame):
         else:
             self.v_apk.configure(text=T("card.apk_unreadable"), text_color=th.WARN)
         ready = app.device_ready and not busy
-        self.b_install.configure(state="normal" if (e.apk and Path(e.apk).exists() and ready) else "disabled")
+        self.b_install.configure(state="normal" if (e.apk and Path(e.apk).exists() and ready) else "disabled",
+                                 text=T("btn.install") if not busy else self.b_install.cget("text"))
+        if busy:
+            self.update_busy()
         for b in (self.b_open, self.b_stop):
             b.configure(state="normal" if (ready and inst) else "disabled")
         self.b_more.configure(state="normal")
+
+
+    def update_busy(self):
+        """Roda o indicador de actividade (chamado ~8x/s só enquanto há algo a correr)."""
+        app, pkg = self.app, self.entry.package
+        busy = app.busy.get(pkg)
+        if not busy:
+            return
+        secs = int(time.time() - app.busy_t0.get(pkg, time.time()))
+        frame = SPIN[app.spin_i % len(SPIN)]
+        txt = "%s %s" % (frame, busy) + (" %d s" % secs if secs >= 2 else "")
+        if self._busy_chip is not None:
+            self._busy_chip.configure(text=txt)
+        if busy == T("busy.installing"):
+            self.b_install.configure(text="%s %s" % (frame, T("btn.installing")))
 
 
 class AppsMixin:
@@ -158,24 +187,23 @@ class AppsMixin:
         self._dnd = False
         self._menus: collections.deque = collections.deque(maxlen=16)  # só os últimos (cada menu é recriado ao abrir)
         self.running_pkgs: set[str] = set()
+        self._drop_hl: list = []
+        self._drop_clear_job = None
+        self.busy_t0: dict[str, float] = {}
+        self.spin_i = 0
+        self._spin_job = None
+        self._activities: dict[str, tuple[str, float]] = {}
 
     # ------------------------------------------------------------------ página
     def build_page_apps(self, f):
         f.columnconfigure(0, weight=1)
         f.rowconfigure(2, weight=1)
-        head = ctk.CTkFrame(f, fg_color="transparent")
-        head.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 4))
-        head.columnconfigure(0, weight=1)
-        t = ctk.CTkFrame(head, fg_color="transparent")
-        t.grid(row=0, column=0, sticky="w")
-        label(t, T("apps.title"), 24, "bold").pack(anchor="w")
-        label(t, T("apps.subtitle"), 13, color=th.MUTED).pack(anchor="w")
-        bt = ctk.CTkFrame(head, fg_color="transparent")
-        bt.grid(row=0, column=1, sticky="e")
-        btn(bt, T("btn.install_apk"), self.pick_apks, "primary", "plus", height=38).pack(side="left", padx=4)
-        btn(bt, T("btn.add_app"), self.add_app, "secondary", "apps", height=38).pack(side="left", padx=4)
-        b = btn(bt, "", self.refresh_now, "tool", "refresh", height=38)
-        b.pack(side="left", padx=4)
+        hd = PageHeader(f, T("apps.title"), T("apps.subtitle"))
+        hd.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 8))
+        hd.add(btn(hd.actions, T("btn.install_apk"), self.pick_apks, "primary", "plus", height=th.H_MD))
+        hd.add(btn(hd.actions, T("btn.add_app"), self.add_app, "secondary", "apps", height=th.H_MD))
+        b = btn(hd.actions, "", self.refresh_now, "tool", "refresh", height=th.H_MD)
+        hd.add(b)
         tip(b, T("btn.refresh"))
         opt = ctk.CTkFrame(f, fg_color="transparent")
         opt.grid(row=1, column=0, sticky="ew", padx=th.PAD, pady=(4, 6))
@@ -351,31 +379,113 @@ class AppsMixin:
             try:
                 w.drop_target_register(DND_FILES)
                 w.dnd_bind("<<Drop>>", self.on_drop)
+                w.dnd_bind("<<DropEnter>>", self.on_drop_enter)
+                w.dnd_bind("<<DropLeave>>", self.on_drop_leave)
             except Exception:
                 pass
         for c in w.winfo_children():
             self.register_drop(c)
 
+    # -- realce da zona de largar ----------------------------------------------------
+    def drop_zone_for(self, widget):
+        """A «zona» sob o cursor: coluna do telemóvel, lista de Ficheiros/Apps. None se não há zona clara."""
+        w = widget
+        mcol = getattr(self, "mcol", None)
+        while w is not None:
+            if w is mcol:
+                return [mcol]
+            if getattr(w, "_dropzone", False):
+                if self.page == "files" and hasattr(self, "dropzone"):
+                    return [self.dropzone, self.tree.master]  # a página inteira aceita; realça a faixa e a lista
+                return [w]
+            try:
+                w = w.master
+            except Exception:
+                break
+        if self.page == "apps" and hasattr(self, "cards_frame"):
+            return [getattr(self.cards_frame, "_parent_frame", self.cards_frame)]
+        if self.page == "files" and hasattr(self, "dropzone"):
+            return [self.dropzone, self.tree.master]
+        return []
+
+    def on_drop_enter(self, event):
+        if self._drop_clear_job:
+            try:
+                self.after_cancel(self._drop_clear_job)
+            except Exception:
+                pass
+            self._drop_clear_job = None
+        self.drop_highlight(self.drop_zone_for(getattr(event, "widget", None)))
+        return getattr(event, "action", None) or "copy"
+
+    def on_drop_leave(self, event):
+        # a saída de um filho e a entrada noutro chegam em sequência: só apaga se ninguém voltar a entrar
+        if self._drop_clear_job is None:
+            self._drop_clear_job = self.after(120, self.drop_highlight_off)
+        return getattr(event, "action", None) or "copy"
+
+    def drop_highlight(self, zones):
+        if zones == [z for z, _ in self._drop_hl]:
+            return
+        self.drop_highlight_off(keep_job=True)
+        for z in zones:
+            try:
+                old = (z.cget("border_width"), z.cget("border_color"))
+                z.configure(border_width=2, border_color=th.accent())
+                self._drop_hl.append((z, old))
+            except Exception:
+                pass
+
+    def drop_highlight_off(self, keep_job: bool = False):
+        if not keep_job:
+            self._drop_clear_job = None
+        for z, (bw, bc) in self._drop_hl:
+            try:
+                z.configure(border_width=bw, border_color=bc)
+            except Exception:
+                pass
+        self._drop_hl = []
+
     def on_drop(self, event):
+        self.drop_highlight_off()
         try:
             files = list(self.tk.splitlist(event.data))
         except Exception:
             files = [event.data]
-        if self.page == "files":
+        log.info("largar: %d item(s) (%s)", len(files), self.page)
+        zone = self.drop_zone_for(getattr(event, "widget", None))
+        on_phone = bool(zone) and zone[0] is getattr(self, "mcol", None)
+        if self.page == "files" and not on_phone:
             self.files_drop(files)
         else:
             self.handle_files(files)
         return getattr(event, "action", None)
 
     def handle_files(self, files: list[str]):
-        ok = [f for f in files if f.lower().endswith((".apk",) + bundle.BUNDLE_EXTS)]
-        if not ok:
-            if files and self.device_ready:  # outros ficheiros: enviar para Transferências do telemóvel
-                self.push_files(files, "/sdcard/Download")
+        """APKs/bundles -> instalar (pastas são percorridas); tudo o resto -> enviar para Transferências."""
+        apks, others = [], []
+        for f in files:
+            p = Path(f)
+            if p.is_dir():
+                found = sorted(x for x in p.rglob("*") if x.is_file() and x.suffix.lower() in (".apk",) + bundle.BUNDLE_EXTS)[:200]
+                if found:
+                    apks.extend(str(x) for x in found)
+                else:
+                    others.append(f)
+            elif f.lower().endswith((".apk",) + bundle.BUNDLE_EXTS):
+                apks.append(f)
             else:
-                self.toast(T("drop.not_apk"), "warn")
+                others.append(f)
+        if not apks and not others:
+            self.toast(T("drop.not_apk"), "warn")
             return
-        self.install_many(ok)
+        if others:
+            if self.device_ready:
+                self.push_files(others, "/sdcard/Download")
+            else:
+                self.toast(T("msg.need_phone"), "warn")
+        if apks:
+            self.install_many(apks)
 
     # ------------------------------------------------------------------ instalação
     def install_entry(self, e: cfgmod.AppEntry):
@@ -384,10 +494,83 @@ class AppsMixin:
 
     def set_busy(self, pkg: str, text: str = ""):
         if text:
+            self.busy.setdefault(pkg, text)
             self.busy[pkg] = text
+            self.busy_t0.setdefault(pkg, time.time())
+            self._ensure_spin()
         else:
             self.busy.pop(pkg, None)
+            self.busy_t0.pop(pkg, None)
         self.refresh_cards()
+        self.render_activity()
+
+    # --- sinal de actividade: roda na barra de baixo e no cartão enquanto algo corre
+    def activity_start(self, key: str, text: str):
+        self._activities[key] = (text, time.time())
+        self._ensure_spin()
+        self.render_activity()
+
+    def activity_end(self, key: str):
+        self._activities.pop(key, None)
+        self.render_activity()
+
+    def _ensure_spin(self):
+        if self._spin_job is None:
+            self._spin_job = self.after(120, self._spin)
+
+    def _spin(self):
+        self._spin_job = None
+        if not (self.busy or self._activities):
+            self.render_activity()
+            return
+        self.spin_i += 1
+        for c in list(self.cards.values()):
+            try:
+                c.update_busy()
+            except Exception:
+                pass
+        self.render_activity()
+        self._ensure_spin()
+
+    def render_activity(self):
+        lbl = getattr(self, "act_lbl", None)
+        if lbl is None:
+            return
+        items = list(self._activities.values())
+        if not items:
+            items = [(self.busy_label(k, t), self.busy_t0.get(k, time.time())) for k, t in self.busy.items() if k != "__batch"]
+        if not items:
+            lbl.configure(text="")
+            return
+        text, t0 = items[0]
+        secs = int(time.time() - t0)
+        extra = " (+%d)" % (len(items) - 1) if len(items) > 1 else ""
+        lbl.configure(text="%s %s%s%s" % (SPIN[self.spin_i % len(SPIN)], text, extra, " · %d s" % secs if secs >= 2 else ""))
+
+    def busy_label(self, pkg: str, text: str) -> str:
+        e = self.cfg.find(pkg)
+        return "%s: %s" % (e.name if e else pkg, text)
+
+    def result(self, ok: bool, text: str, seconds: float = 300):
+        """Linha de estado que fica visível (barra de baixo) até haver outra coisa a dizer."""
+        log.info("resultado %s: %s", "ok" if ok else "ERRO", text)
+        self.toast(("✓ " if ok else "✗ ") + text, "ok" if ok else "err", seconds)
+
+    def refresh_pkg(self, pkg: str):
+        """Lê já a versão instalada e actualiza o emblema (sem esperar pelo ciclo de actualização)."""
+        if not self.device_ready:
+            return
+
+        def done(info):
+            if isinstance(info, Exception):
+                return
+            if info:
+                self.pkg_info[pkg] = info
+            else:
+                self.pkg_info.pop(pkg, None)
+            self.refresh_cards()
+
+        self.bg(lambda: self.adb.package_info(pkg), done)
 
     def after_action(self):
         self._versions_due = 0
@@ -432,17 +615,21 @@ class AppsMixin:
         self.toast(T("msg.batch_start", n=len(files)), "info", 8)
         dg = bool(self.dg_var.get()) if hasattr(self, "dg_var") else self.cfg.allow_downgrade
         self.busy["__batch"] = "x"
+        self.activity_start("batch", T("msg.batch_start", n=len(files)))
 
         def work():
             out = []
-            for f in files:
+            for i, f in enumerate(files, 1):
+                self.post(lambda i=i, f=f: self.activity_start("batch", T("msg.batch_prog", i=i, n=len(files), name=Path(f).name)))
                 info, res = self._install_work(f, dg)
                 out.append((f, info, res))
             return out
 
         def done(results):
             self.busy.pop("__batch", None)
+            self.activity_end("batch")
             if isinstance(results, Exception):
+                self.result(False, str(results)[:140])
                 self.dialog(T("dlg.error"), str(results))
                 return
             lines, okc = [], 0
@@ -459,6 +646,10 @@ class AppsMixin:
                     code = getattr(res, "code", "") or "?"
                     lines.append("✗ %s — %s" % (name, install_error_text(code).split(".")[0] or code))
             self.after_action()
+            for f, info, res in results:
+                if info is not None and getattr(res, "ok", False):
+                    self.refresh_pkg(info.package)
+            self.result(okc == len(results), T("msg.batch_done", ok=okc, n=len(results)))
             self.dialog(T("dlg.batch_title"), T("msg.batch_done", ok=okc, n=len(results)) + "\n\n" + "\n".join(lines))
 
         self.bg(work, done)
@@ -468,16 +659,20 @@ class AppsMixin:
         if not self.need_device():
             return then()
         dg = bool(self.dg_var.get()) if downgrade is None and hasattr(self, "dg_var") else bool(downgrade)
-        self.toast(T("busy.installing"), "info", 20)
         pkg_hint = next((e.package for e in self.cfg.apps if e.apk == path), "")
+        akey = "inst:" + path
+        self.activity_start(akey, T("msg.installing_file", name=Path(path).name))
+        self.toast(T("busy.installing"), "info", 20)
         if pkg_hint:
             self.set_busy(pkg_hint, T("busy.installing"))
 
         def done(out):
+            self.activity_end(akey)
             if pkg_hint:
                 self.set_busy(pkg_hint)
             info, res = out if isinstance(out, tuple) else (None, out)
             if info is None or isinstance(res, Exception):
+                self.result(False, T("msg.install_failed_short", name=Path(path).name, why=str(res).strip().splitlines()[-1][:120] if str(res).strip() else "?"))
                 self.dialog(T("dlg.error"), T("dlg.bad_apk", err=str(res)))
                 return then()
             e = self.cfg.find(info.package)
@@ -490,7 +685,8 @@ class AppsMixin:
             if not bundle.is_bundle(path):
                 self.apk_info[info.package] = info
             if res.ok:
-                self.toast(T("msg.installed", name=e.name, v=getattr(info, "version_text", info.version_name)), "ok")
+                self.result(True, T("msg.installed", name=e.name, v=getattr(info, "version_text", info.version_name)))
+                self.refresh_pkg(info.package)
                 self.after_action()
                 self.select_app(info.package)
                 return then()
@@ -500,6 +696,8 @@ class AppsMixin:
 
     def install_failed(self, info, path, res, dg, then):
         code = res.code
+        if code in ("INSTALL_FAILED_UPDATE_INCOMPATIBLE", "INSTALL_FAILED_VERSION_DOWNGRADE", "INSTALL_FAILED_TEST_ONLY"):
+            self.result(False, T("msg.install_failed_short", name=info.label or info.package, why=(install_error_text(code).split(".")[0] or code)))
         if code == "INSTALL_FAILED_UPDATE_INCOMPATIBLE":
             ans = self.dialog(T("dlg.install_failed"), install_error_text(code) + "\n\n" + T("dlg.reinstall_q"),
                               [("yes", T("btn.uninstall_install"), "danger"), ("no", T("btn.cancel"), "ghost")])
@@ -517,6 +715,7 @@ class AppsMixin:
                 return self.install_apk(path, then=then, downgrade=dg, test_only=True)
         else:
             msg = install_error_text(code) or T("err.generic", raw=res.raw[-400:] or "-")
+            self.result(False, T("msg.install_failed_short", name=info.label or info.package, why=(install_error_text(code).split(".")[0] or code or "?")))
             kind = parsers.classify_adb_error(res.raw or "")
             if kind in ("no_device", "offline", "unauthorized"):
                 msg = T("msg.device_lost_during") + "\n\n" + msg
@@ -533,9 +732,12 @@ class AppsMixin:
             self.set_busy(e.package)
             ok, text = res if isinstance(res, tuple) else (False, str(res))
             if ok:
-                self.toast(T(ok_key, name=e.name), "ok")
+                self.result(True, T(ok_key, name=e.name))
             else:
+                why = (text.strip().splitlines() or ["?"])[-1][:100]
+                self.result(False, T(fail_key, name=e.name).rstrip(".") + ": " + why)
                 self.dialog(T("dlg.error"), T(fail_key, name=e.name) + "\n\n" + text[-300:])
+            self.refresh_pkg(e.package)
             self.after_action()
 
         self.bg(work, done)
@@ -578,8 +780,10 @@ class AppsMixin:
             self.set_busy(e.package)
             info, res = out if isinstance(out, tuple) else (None, out)
             if info is not None and getattr(res, "ok", False):
-                self.toast(T("msg.reinstalled", name=e.name), "ok")
+                self.result(True, T("msg.reinstalled", name=e.name))
+                self.refresh_pkg(e.package)
             else:
+                self.result(False, T("msg.reinstall_failed", err=str(getattr(res, "raw", res))[-80:]))
                 self.dialog(T("dlg.error"), T("msg.reinstall_failed", err=str(getattr(res, "raw", res))[-300:]))
             self.after_action()
 

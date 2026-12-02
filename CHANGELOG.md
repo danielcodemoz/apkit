@@ -1,5 +1,79 @@
 # Changelog
 
+## [0.2.2] - 2026-12-02
+
+Resposta ao teste da v0.2.1 num OPPO A40 / Windows com scrcpy 5.0.1. O que já funcionava (abrir/espelhar, instalar, separador
+Erros, refresh) fica como estava; esta versão trata do que faltava. **Nenhuma função foi removida ou escondida.**
+
+### O ecrã agora vive dentro do APKit (por omissão)
+- **«A tela deve estar embutida no app».** O modo **Incorporado** é o por omissão (e passa a ser o modo de quem actualiza das
+  versões anteriores). O APKit abre o scrcpy com `--window-borderless`, encontra a janela SDL pelo pid/título (`EnumWindows`),
+  põe-lhe `WS_CHILD` e tira `WS_CAPTION/WS_THICKFRAME` **antes** do `SetParent` (na v0.2.0 era feito depois, que é o que o Windows
+  não aceita), verifica com `GetParent` e ajusta com `SetWindowPos`. Ajusta-se à coluna **mantendo a proporção** e centrada, segue
+  mudanças de tamanho/DPI e a rotação, **volta a incorporar depois de reconectar o telemóvel**, fecha com a app (Job Object: sem
+  processos órfãos) e o rato/teclado funcionam dentro da coluna (clique direito = menu ou «voltar», conforme as Definições).
+- Cada passo fica em `%APPDATA%\APKit\logs\apkit.log` (janelas encontradas, estilos antes/depois, `GetParent`, DPI, erro do
+  Win32). O limite de espera passou de 5 s para 25 s (a primeira ligação pede autorização no telemóvel).
+- **«Janela separada»** continua como opção em Definições e como **recuo automático com aviso visível** e o motivo, se a
+  incorporação falhar. Todos os textos que diziam «abre numa janela própria» foram actualizados.
+- Teste de geometria (caixa com proporção) e **teste no Windows do CI com uma janela SDL3 real** (a `SDL3.dll` do scrcpy 5.0.1):
+  incorpora, redimensiona, detecta rotação, entrega cliques e fecha.
+
+### Harmonia visual
+- Grelha única: espaçamento 8 px, alturas de botão 24/30/36/40, margens 20 px e ícones 18 px em **todos** os separadores; um
+  cabeçalho de página partilhado (título + subtítulo + acções) que **quebra para baixo em vez de sobrepor**.
+- **Ficheiros:** o botão «Enviar para o telemóvel» já não se sobrepõe ao subtítulo em janelas estreitas.
+- Coluna do telemóvel: cartão de estado compacto, telemóvel centrado, 12 botões numa grelha de 6 colunas iguais e alinhada com o
+  cartão, «Abrir pasta» alinhado à esquerda.
+- Linhas de controlos (interruptores, campos, botões) centradas na vertical e com folgas iguais.
+- O verificador de geometria passou a medir **alinhamento, folgas iguais, margens da página e sobreposições em linhas que quebram**
+  (o antigo não via estas últimas, por isso é que a sobreposição de Ficheiros lhe escapava). Verificado em 1024/1366/1920 com
+  100/125/150 % nos temas escuro e claro.
+- Corrigido: o menu «Locais» dos Ficheiros mostrava os nomes internos (`places.root`…) em vez de «Armazenamento», «Transferências»…
+
+### Sinal de que algo está a acontecer
+- **Instalar/desinstalar/abrir/parar/limpar dados:** o botão mostra «⠋ A instalar…», o cartão mostra um emblema com tempo,
+  a barra de baixo mostra a actividade (com o nome do APK) e no fim fica uma linha **«✓ Instalado com sucesso: …»** ou
+  **«✗ Falhou a instalação de …: motivo»**, além do aviso; o emblema (instalada / igual ao APK / actualização) actualiza logo.
+  Instalar vários APKs mostra «A instalar 2/5: nome.apk».
+
+### Acerca compacto
+- Diálogo pequeno e de tamanho fixo (460 px), com os avisos de licenças atrás de botões; os diálogos já não ficam 25–50 % maiores
+  em 125/150 % (a altura física era multiplicada outra vez pela escala).
+
+### Transições entre separadores
+- As páginas são construídas **uma só vez** (durante o ecrã de arranque) e ficam em cache; nada de `adb` na thread da interface.
+  Medido sob Xvfb: primeira visita do Dispositivo 1016 → 102 ms, Definições 1037 → 127 ms, Erros 300 → 96 ms, Ficheiros 215 → 67 ms;
+  visitas seguintes 33–53 ms (iguais).
+
+### Largar ficheiros e envio rápido
+- **Largar APKs** na lista (vários, pastas, caminhos com acentos e espaços): a zona fica **realçada** ao passar com o rato e a
+  instalação mostra o mesmo sinal de progresso/resultado.
+- **Largar ficheiros e pastas** na página Ficheiros **ou na coluna do telemóvel**: envio **recursivo**, por uma fila em segundo
+  plano (a interface nunca bloqueia) com progresso por ficheiro e total, velocidade, tempo restante, **Cancelar** (apaga o
+  ficheiro a meio), resultado ✓/✗ **por ficheiro** com o motivo (sem espaço, sem permissão, telemóvel desligado…) e a lista
+  actualiza no fim. Se o ficheiro já existe: **Substituir / Manter os dois / Ignorar / Cancelar**.
+- Faixa «Destino»: pasta actual, Transferências, DCIM, Documentos, Imagens, Vídeos; botões «Ficheiros…» (selecção múltipla) e «Pasta…».
+- Sem reinícios do `adb`: 1 chamada para criar as pastas, 1 `adb push` por ficheiro (pastas com mais de 400 ficheiros vão num
+  único `adb push`) e, em ficheiros grandes, 1 leitura leve do tamanho por segundo. Com o `adb` simulado, 300 MB: 0,34 s directo vs 0,25 s pela fila.
+
+### Separador Erros sem ruído
+- Por omissão **esconde o ruído do sistema** (SatelliteAppTracker, AppCache, HealthPackageChangesMonitor, NotificationPrefHelper,
+  MidiService, OplusAppQuickStart, GmscoreIpa, WorkSourceUtil, Icing, Finsky, OplusQConfigSetting, HCPackageInfoUtils, PackageUtils,
+  PackageManagerServiceUtilsExtImpl, OplusDexoptUtils, QosSceneRecognizer, OplusThermalStats, SchedAssist, ashmem,
+  OplusPredictiveBackController, OplusBracketLog, IJankManager, UAH_CLIENT, runtime_flags e `NameNotFoundException`). Mostra só as
+  linhas do pid/pacote da app escolhida e crashes verdadeiros. Interruptor **«Mostrar ruído do sistema»**, contagem de linhas
+  escondidas, contadores do que está a ver e **Exportar** que leva tudo.
+
+### O que NÃO foi testado num telemóvel/Windows real (pelo programador)
+- A incorporação do scrcpy no portátil do Daniel (a prova é o teste do CI com uma janela SDL3 real, não o OPPO A40): foco do
+  teclado, rato, rotação, 125/150 % reais, vários monitores e voltar a incorporar depois de desligar o cabo.
+- Atalhos do scrcpy com a tecla Windows (`--shortcut-mod=lsuper`) e o ecrã inteiro (Alt+F está desligado no modo incorporado).
+- Envio de ficheiros grandes (velocidade real do cabo), progresso por leitura do tamanho no Android 16 e destinos protegidos.
+- Largar ficheiros do Explorador do Windows com nomes acentuados (testado com o formato do tkdnd, não com o Explorador).
+- CPU/RAM no Windows (a pré-construção das páginas foi medida só em Linux/Xvfb).
+- Capturas de ecrã e diagnósticos que o Daniel anexou ao pedido: **não consegui ler esses anexos**; a análise baseou-se na descrição.
+
 ## [0.2.1] - 2026-12-02
 
 Correcção de regressão: a v0.2.0 tinha problemas no telemóvel/Windows real (ecrã que não abria, «refresh» de segundo a segundo,

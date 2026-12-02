@@ -6,7 +6,7 @@
 e a roda das **Definições**) e, à direita, a coluna do **ecrã do telemóvel** (botão «Abrir ecrã», estado visível e barra de botões)
 que podes mostrar ou ocultar. Por omissão o ecrã abre na **janela do scrcpy** (o caminho provado da v0.1); o modo incorporado é opcional/experimental.
 
-> v0.2.1 · [CHANGELOG](CHANGELOG.md) · scrcpy 5.0.1 (Genymobile, Apache-2.0) e adb vêm **incluídos** no zip.
+> v0.2.2 · [CHANGELOG](CHANGELOG.md) · scrcpy 5.0.1 (Genymobile, Apache-2.0) e adb vêm **incluídos** no zip.
 
 ## Como usar (português)
 
@@ -63,7 +63,7 @@ O zip traz `scrcpy/` (scrcpy 5.0.1 + adb + DLLs, **sem modificações**), `NOTIC
 O CI descarrega a versão fixada em `third_party/scrcpy.json` e **verifica o SHA-256**; nenhum binário está no repositório.
 
 ### O que ainda não foi testado num telemóvel/Windows real
-(v0.2.1: o caminho por omissão — scrcpy na própria janela — não usa nada disto; só o modo incorporado e as funções experimentais.)
+(v0.2.2: o ecrã **incorporado** é o modo por omissão; se falhar, o APKit abre sozinho uma janela separada e diz porquê.)
 Foi tudo validado com testes unitários, um `adb`/`scrcpy` simulados e capturas em Xvfb; **falta confirmar no Windows e num
 OPPO com Android 16**: a incorporação do scrcpy (`SetParent`), o seguimento do tamanho e o ecrã inteiro com re-incorporação, a
 detecção do botão direito sobre a janela do scrcpy, o `screenrecord` real, bloqueio de rede por app, idioma por app, modo avião

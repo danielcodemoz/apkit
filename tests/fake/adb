@@ -147,6 +147,11 @@ def ls_la(remote):
             out("-rw-rw---- 1 u0_a123 media_rw %d 2026-12-01 10:00 %s" % (c.stat().st_size, c.name))
 
 
+def shutil_copy(src, dest):
+    import shutil
+    shutil.copyfile(src, dest)
+
+
 def main(argv):
     lf = os.environ.get("FAKE_ADB_LOG")
     if lf:
@@ -238,8 +243,29 @@ def main(argv):
             dest = dest / Path(args[1]).name
         else:
             dest.parent.mkdir(parents=True, exist_ok=True)
+        bad = os.environ.get("FAKE_ADB_PUSH_FAIL", "")
+        if bad and bad in args[1]:
+            err("adb: error: failed to copy '%s' to '%s': remote couldn't create file: Permission denied" % (args[1], args[2]))
+            return 1
+        src = Path(args[1])
+        bps = float(os.environ.get("FAKE_ADB_BPS", "0") or 0)  # simula um cabo lento: bytes por segundo
+        if src.is_dir():  # adb push <pasta> <destino>/
+            import shutil
+            shutil.copytree(src, dest / src.name if dest.is_dir() else dest, dirs_exist_ok=True)
+            out("%d files pushed, 0 skipped." % sum(1 for _ in src.rglob("*") if _.is_file()))
+            return 0
         try:
-            dest.write_bytes(Path(args[1]).read_bytes())
+            if bps:
+                with src.open("rb") as fi, dest.open("wb") as fo:
+                    while True:
+                        buf = fi.read(max(1, int(bps / 10)))
+                        if not buf:
+                            break
+                        fo.write(buf)
+                        fo.flush()
+                        time.sleep(0.1)
+            else:
+                shutil_copy(src, dest)
         except OSError:
             pass
         out("1 file pushed.")
@@ -494,6 +520,8 @@ def main(argv):
         toks = line.split()
     if toks[:3] == ["stat", "-c", "%s"] and len(toks) > 3:
         f = rpath(toks[3])
+        if not f.exists():
+            f = fs_path(toks[3])
         if f.exists():
             out(str(f.stat().st_size))
         return 0
@@ -533,7 +561,14 @@ def main(argv):
             p.unlink(missing_ok=True)
         return 0
     if toks[:2] == ["mkdir", "-p"] and len(toks) > 2:
-        fs_path(toks[2]).mkdir(parents=True, exist_ok=True)
+        for t in toks[2:]:
+            fs_path(t).mkdir(parents=True, exist_ok=True)
+        return 0
+    if toks[:2] == ["ls", "-1"] and len(toks) > 2:
+        d = fs_path(toks[2])
+        if d.is_dir():
+            for c in sorted(d.iterdir()):
+                out(c.name)
         return 0
     if toks[:1] == ["ls"] and len(toks) > 1:
         f = rpath(toks[1])

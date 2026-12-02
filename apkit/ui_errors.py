@@ -15,7 +15,7 @@ from . import theme as th
 from .adbclient import LogStream
 from .i18n import T
 from .parsers import LEVEL_ORDER
-from .widgets import F, Flow, PopupMenu, btn, chip, entry, label, option, popup_below, segmented, switch, tip
+from .widgets import F, Flow, PageHeader, PopupMenu, btn, chip, entry, label, option, popup_below, segmented, switch, tip
 
 log = logging.getLogger("apkit")
 
@@ -32,6 +32,7 @@ class ErrorsMixin:
         self._recent_fatal: dict[int, str] = {}
         # em pausa o registo continua a chegar: sem limite crescia sem fim (horas em pausa = centenas de MB)
         self.pending: collections.deque = collections.deque(maxlen=self.cfg.log_max_lines)
+        self.noise_n = 0  # linhas de ruído do sistema guardadas (escondidas, a menos que «Mostrar ruído» esteja ligado)
         self.paused = False
         self._log_gone = False
         self._log_started = 0.0
@@ -47,18 +48,13 @@ class ErrorsMixin:
     def build_page_errors(self, f):
         f.columnconfigure(0, weight=1)
         f.rowconfigure(2, weight=1)
-        head = ctk.CTkFrame(f, fg_color="transparent")
-        head.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 6))
-        head.columnconfigure(0, weight=1)
-        t = ctk.CTkFrame(head, fg_color="transparent")
-        t.grid(row=0, column=0, sticky="w")
-        self.err_title = label(t, "", 24, "bold")
-        self.err_title.pack(anchor="w")
-        self.err_counts = label(t, "", 13, color=th.MUTED)
-        self.err_counts.pack(anchor="w")
-        self.view_seg = segmented(head, [T("tab.errors"), T("tab.checklist")], command=self.on_err_view)
+        hd = PageHeader(f, "", "")
+        hd.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 8))
+        self.err_title = hd.title_lbl
+        self.err_counts = hd.sub
+        self.view_seg = segmented(hd.actions, [T("tab.errors"), T("tab.checklist")], command=self.on_err_view)
         self.view_seg.set(T("tab.errors") if self.err_view == "log" else T("tab.checklist"))
-        self.view_seg.grid(row=0, column=1, sticky="e")
+        hd.add(self.view_seg)
 
         # barra de ferramentas do registo
         self.log_tools = Flow(f)
@@ -72,6 +68,10 @@ class ErrorsMixin:
         ft.add(self.tag_e)
         self.level_var = tk.StringVar(value=T("lvl." + self.cfg.log_level))
         ft.add(option(ft, [T("lvl." + l) for l in LEVELS], self.level_var, command=self.on_level, width=140))
+        self.noise_var = tk.BooleanVar(value=self.cfg.show_noise)
+        self.noise_sw = switch(ft, T("log.show_noise"), self.noise_var, command=self.toggle_noise)
+        tip(self.noise_sw, T("log.show_noise_tip"))
+        ft.add(self.noise_sw)
         self.pause_btn = btn(ft, T("btn.pause"), self.toggle_pause, "secondary", "pause", height=34)
         ft.add(self.pause_btn)
         ft.add(btn(ft, T("btn.clear"), self.clear_log, "secondary", "trash", height=34))
@@ -130,7 +130,8 @@ class ErrorsMixin:
         e = self.selected_entry()
         self.err_title.configure(text=T("log.title", name=e.name) if e else T("log.title_all"))
         self.err_counts.configure(text=T("log.counts", c=self.counts["crash"], e=self.counts["error"]) +
-                                  "  ·  " + T("log.lines", n=len(self.log_store)),
+                                  "  ·  " + T("log.lines", n=len(self.log_store) - (0 if self.cfg.show_noise else self.noise_n)) +
+                                  ("  ·  " + T("log.noise_hidden", n=self.noise_n) if self.noise_n and not self.cfg.show_noise else ""),
                                   text_color=th.ERR if self.counts["crash"] else th.MUTED)
         n = self.counts["crash"] + self.counts["error"]
         self.tabbar.set_badge("errors", str(n) if n else "")
@@ -202,32 +203,58 @@ class ErrorsMixin:
                     self._recent_fatal.pop(next(iter(self._recent_fatal)))
             kind = parsers.classify_log_line(ll, self.pids, pkg, min_level=min_level)
             if kind:
-                self.accept_log(kind, ll.raw)
+                noise = parsers.is_system_noise(ll, self.pids, pkg)
+                self.accept_log(kind, ll.raw, noise)
                 added = True
         if added:
             self.render_log_header()
 
-    def accept_log(self, kind: str, raw: str):
+    def accept_log(self, kind: str, raw: str, noise: bool = False):
         ll = parsers.parse_logcat_line(raw)
         text = "%s  %s: %s" % (ll.time[:8], ll.tag, ll.msg) if ll else raw
         tag = ll.tag if ll else ""
+        if noise:
+            self.noise_n += 1
+        if not noise or self.cfg.show_noise:  # os contadores reflectem o que está à vista
+            self.count_line(kind, raw)
+            if kind == "crash" and "FATAL EXCEPTION" in raw:
+                self.alert(T("alert.crash", name=(self.selected_entry().name if self.selected_entry() else "")))
+        self.add_log(kind, text, tag, raw, noise)
+
+    def count_line(self, kind: str, raw: str):
         if kind == "crash" and "FATAL EXCEPTION" in raw:
             self.counts["crash"] += 1
-            self.alert(T("alert.crash", name=(self.selected_entry().name if self.selected_entry() else "")))
         elif kind == "error":
             self.counts["error"] += 1
         elif kind == "warn":
             self.counts["warn"] += 1
-        self.add_log(kind, text, tag, raw)
 
-    def add_log(self, kind: str, text: str, tag: str, raw: str):
-        self.log_store.append((kind, text, tag, raw or text))
+    def add_log(self, kind: str, text: str, tag: str, raw: str, noise: bool = False):
+        self.log_store.append((kind, text, tag, raw or text, noise))
         if self.paused:
-            self.pending.append((kind, text, tag))
-        elif self.visible(kind, text, tag):
+            self.pending.append((kind, text, tag, noise))
+        elif self.visible(kind, text, tag, noise):
             self.append_view(kind, text)
 
-    def visible(self, kind: str, text: str, tag: str) -> bool:
+    def recount(self):
+        """Contadores e nº de linhas de ruído a partir do que está guardado (depois de ligar/desligar o ruído, limpar...)."""
+        self.counts = {"crash": 0, "error": 0, "warn": 0}
+        self.noise_n = 0
+        for kind, _t, _tag, raw, noise in self.log_store:
+            if noise:
+                self.noise_n += 1
+            if not noise or self.cfg.show_noise:
+                self.count_line(kind, raw)
+
+    def toggle_noise(self):
+        self.cfg.show_noise = bool(self.noise_var.get())
+        self.save_cfg()
+        self.recount()
+        self.rerender_log()
+
+    def visible(self, kind: str, text: str, tag: str, noise: bool = False) -> bool:
+        if noise and not self.cfg.show_noise:
+            return False
         if kind != "sys" and LEVEL_ORDER.get(kind, 3) > LEVEL_ORDER[self.cfg.log_level]:
             return False
         if self.f_search and self.f_search not in text.lower():
@@ -264,8 +291,8 @@ class ErrorsMixin:
         self.log_box.configure(state="normal")
         tb.delete("1.0", "end")
         self._view_n = 0
-        for kind, text, tag, _raw in self.log_store:
-            if self.visible(kind, text, tag):
+        for kind, text, tag, _raw, noise in self.log_store:
+            if self.visible(kind, text, tag, noise):
                 if kind == "crash" and self._view_n and "FATAL EXCEPTION" in text:
                     tb.insert("end", "\n")
                 tb.insert("end", text + "\n", kind)
@@ -296,6 +323,7 @@ class ErrorsMixin:
         self.log_store.clear()
         self.pending.clear()
         self.counts = {"crash": 0, "error": 0, "warn": 0}
+        self.noise_n = 0
         self._recent_fatal.clear()
         self._view_n = 0
         try:
@@ -317,8 +345,8 @@ class ErrorsMixin:
     def toggle_pause(self):
         self.paused = not self.paused
         if not self.paused:
-            for kind, text, tag in self.pending:
-                if self.visible(kind, text, tag):
+            for kind, text, tag, noise in self.pending:
+                if self.visible(kind, text, tag, noise):
                     self.append_view(kind, text)
             self.pending.clear()
         self.pause_btn.configure(text=T("btn.resume") if self.paused else T("btn.pause"))
@@ -339,7 +367,7 @@ class ErrorsMixin:
 
     # ------------------------------------------------------------------ copiar
     def visible_rows(self) -> list[tuple[str, str]]:
-        return [(k, t) for k, t, tag, _r in self.log_store if self.visible(k, t, tag)]
+        return [(k, t) for k, t, tag, _r, nz in self.log_store if self.visible(k, t, tag, nz)]
 
     def copy_log(self):
         rows = self.visible_rows()
@@ -369,6 +397,7 @@ class ErrorsMixin:
     def export_menu(self):
         e = self.selected_entry()
         items = [dict(text=T("exp.txt"), icon="file", command=lambda: self.export_errors_txt()),
+                 dict(text=T("exp.txt_all"), icon="file", command=lambda: self.export_errors_txt(True)),
                  dict(text=T("exp.png_log"), icon="image", command=lambda: self.export_errors_png(e)),
                  dict(text=T("exp.png_win"), icon="camera", command=self.export_window_png),
                  dict(text=T("exp.status"), icon="info", command=lambda: self.export_status_txt(e), enabled=bool(e)),
@@ -386,8 +415,9 @@ class ErrorsMixin:
             installed_version="%s (%s)" % (inst.version_name, inst.version_code) if inst else "",
             apk_version="%s (%s)" % (apk.version_name, apk.version_code) if apk else "", lines=lines)
 
-    def export_errors_txt(self):
-        lines = [r for k, t, tag, r in self.log_store if self.visible(k, t, tag)]
+    def export_errors_txt(self, everything: bool = False):
+        """`everything`: inclui o ruído do sistema e ignora os filtros (o relatório completo)."""
+        lines = [r for k, t, tag, r, nz in self.log_store if everything or self.visible(k, t, tag, nz)]
         try:
             p = exports.write_report(self._report_text(lines), self.out_label(), "erros")
         except OSError as ex:
@@ -463,7 +493,7 @@ class ErrorsMixin:
         pkg = e.package if e else ""
         rows = self.visible_rows()
         info = exports.device_summary(self.dev_info, self.live, self.mem)
-        report = self._report_text([r for k, t, tag, r in self.log_store])
+        report = self._report_text([r for k, t, tag, r, nz in self.log_store])
         video = getattr(self, "last_video", None)
         self.toast(T("msg.bundling"), "info", 60)
 

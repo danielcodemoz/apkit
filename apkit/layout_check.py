@@ -45,10 +45,91 @@ def _clip_chain(w, root):
     return x0, y0, x1, y1
 
 
+def _visible_kids(w):
+    return [c for c in w.winfo_children() if c.winfo_ismapped() and c.winfo_width() > 1 and c.winfo_height() > 1
+            and not isinstance(c, (tk.Toplevel, tk.Menu))]
+
+
+def _has_scroll(c) -> bool:
+    for d in c.winfo_children():
+        if isinstance(d, ctk.CTkScrollableFrame):
+            return True
+        if isinstance(d, tk.Canvas) and any(isinstance(e, ctk.CTkScrollableFrame) for e in d.winfo_children()):
+            return True
+    return False
+
+
+def check_alignment(root, tol: int = 2) -> list[str]:
+    """Harmonia visual: (1) itens de uma mesma linha de um Flow ficam centrados na vertical e com folga igual;
+    (2) os blocos de uma página partilham a mesma margem esquerda/direita; (3) botões de uma grelha têm o mesmo tamanho
+    e espaçamento; (4) itens do Flow não se sobrepõem (o Flow usa place(), que a verificação de irmãos ignora)."""
+    from .widgets import Flow
+
+    root.update_idletasks()
+    issues: list[str] = []
+
+    def walk(w):
+        kids = _visible_kids(w)
+        if isinstance(w, Flow):
+            items = [c for c in kids if c.winfo_manager() == "place"]
+            rows: list[list] = []
+            for c in sorted(items, key=lambda c: (c.winfo_rooty(), c.winfo_rootx())):
+                if rows and abs(c.winfo_rooty() + c.winfo_height() / 2 - rows[-1][0][1]) <= max(tol, rows[-1][0][2] / 2):
+                    rows[-1].append(c)
+                else:
+                    rows.append([c])
+                    rows[-1].insert(0, (None, c.winfo_rooty() + c.winfo_height() / 2, c.winfo_height()))
+            for r in rows:
+                hdr, row = r[0], r[1:]
+                if len(row) < 2:
+                    continue
+                centres = [c.winfo_rooty() + c.winfo_height() / 2 for c in row]
+                if max(centres) - min(centres) > tol + 1:
+                    issues.append("itens da mesma linha desalinhados na vertical em %s (%d px)" % (_name(w), max(centres) - min(centres)))
+                row = sorted(row, key=lambda c: c.winfo_rootx())
+                gaps = [row[i + 1].winfo_rootx() - (row[i].winfo_rootx() + row[i].winfo_width()) for i in range(len(row) - 1)]
+                if max(gaps) - min(gaps) > tol + 1:
+                    issues.append("folgas desiguais numa linha de %s: %s" % (_name(w), gaps))
+                for a, b in zip(row, row[1:]):
+                    if a.winfo_rootx() + a.winfo_width() > b.winfo_rootx() + 1:
+                        issues.append("sobreposição no Flow: %s x %s" % (_name(a), _name(b)))
+        if getattr(w, "_align_page", False):  # páginas: blocos principais alinhados à mesma margem
+            blocks = [c for c in kids if c.winfo_manager() == "grid" and c.winfo_width() > w.winfo_width() * 0.6
+                      and not _has_scroll(c)]  # áreas com scroll têm a margem compensada pelos cartões (de propósito)
+            for side, key in (("esquerda", lambda c: c.winfo_rootx()), ("direita", lambda c: c.winfo_rootx() + c.winfo_width())):
+                vals = [key(c) for c in blocks]
+                if vals and max(vals) - min(vals) > tol + 1:
+                    issues.append("blocos da página sem a mesma margem %s: %s" % (side, sorted(set(vals))))
+        if getattr(w, "_align_grid", False):  # grelha de botões (coluna do ecrã)
+            btns = [c for c in kids if isinstance(c, ctk.CTkButton)]
+            if btns:
+                hs = {c.winfo_height() for c in btns}
+                if max(hs) - min(hs) > tol:
+                    issues.append("botões da grelha com alturas diferentes: %s" % sorted(hs))
+                ws = {c.winfo_width() for c in btns}
+                if max(ws) - min(ws) > tol + 1:
+                    issues.append("botões da grelha com larguras diferentes: %s" % sorted(ws))
+                ys = sorted({c.winfo_rooty() for c in btns})
+                if len(ys) > 2:
+                    dy = [ys[i + 1] - ys[i] for i in range(len(ys) - 1)]
+                    if max(dy) - min(dy) > tol:
+                        issues.append("linhas da grelha com espaçamento desigual: %s" % dy)
+                xs = sorted({c.winfo_rootx() for c in btns})
+                if len(xs) > 2:
+                    dx = [xs[i + 1] - xs[i] for i in range(len(xs) - 1)]
+                    if max(dx) - min(dx) > tol + 1:
+                        issues.append("colunas da grelha com espaçamento desigual: %s" % dx)
+        for c in kids:
+            walk(c)
+
+    walk(root)
+    return sorted(set(issues))
+
+
 def check(root, min_overlap: int = 6) -> list[str]:
     """Devolve uma lista de problemas (vazia = tudo certo)."""
     root.update_idletasks()
-    issues: list[str] = []
+    issues: list[str] = check_alignment(root)
     rx0, ry0, rx1, ry1 = _rect(root)
 
     def walk(w):

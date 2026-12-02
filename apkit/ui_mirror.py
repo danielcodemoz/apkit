@@ -1,5 +1,5 @@
-"""Coluna do ecrã do telemóvel: abrir/fechar o scrcpy (janela própria por omissão), barra de botões,
-menu de contexto, captura e gravação. A incorporação na janela é opcional e experimental."""
+"""Coluna do ecrã do telemóvel: o scrcpy incorporado na coluna (por omissão; janela própria como opção e como
+recuo automático), barra de botões, menu de contexto, captura e gravação."""
 from __future__ import annotations
 
 import io
@@ -86,10 +86,10 @@ class MirrorMixin:
         self.m_detail = label(st, "", 12, color=th.MUTED, anchor="w")
         self.m_detail.grid(row=1, column=0, sticky="ew", padx=14)
         self.m_detail.configure(wraplength=self._col_w - 80, justify="left")
-        self.open_btn = btn(st, T("mir.retry"), self.toggle_mirror, "primary", "phone", height=38)
-        self.open_btn.grid(row=2, column=0, sticky="ew", padx=14, pady=(10, 6))
-        self.diag_btn = btn(st, T("diag.button"), self.export_diagnostic, "ghost", "bug", height=26, size=12)
-        self.diag_btn.grid(row=3, column=0, sticky="w", padx=10, pady=(0, 8))
+        self.open_btn = btn(st, T("mir.retry"), self.toggle_mirror, "primary", "phone", height=th.H_MD)
+        self.open_btn.grid(row=2, column=0, sticky="ew", padx=14, pady=(10, 12))
+        self.diag_btn = btn(st, T("diag.button"), self.export_diagnostic, "ghost", "bug", height=th.H_SM, size=12)
+        self.diag_btn.grid(row=3, column=0, sticky="w", padx=10, pady=(0, 10))
 
         self.mir_area = ctk.CTkFrame(self.mcol, fg_color="transparent")
         self.bezel = ctk.CTkFrame(self.mir_area, fg_color=th.MIRROR_BG, border_color=th.BORDER, border_width=2, corner_radius=22)
@@ -110,7 +110,8 @@ class MirrorMixin:
 
         # barra de botões em grelha (não corta: 6 colunas fixas)
         tb = ctk.CTkFrame(self.mcol, fg_color="transparent")
-        tb.grid(row=3, column=0, sticky="ew", padx=14, pady=(4, 2))
+        tb._align_grid = True  # type: ignore[attr-defined]  # layout_check: botões iguais e equidistantes
+        tb.grid(row=3, column=0, sticky="ew", padx=11, pady=(6, 2))
         self.tool_btns: dict[str, ctk.CTkButton] = {}
         specs = [
             ("back", "back", lambda: self.press("back"), T("tool.back")),
@@ -132,8 +133,8 @@ class MirrorMixin:
         for c in range(cols):
             tb.columnconfigure(c, weight=1, uniform="tb")
         for i, (key, ic, cmd, tp) in enumerate(specs):
-            b = btn(tb, "", cmd, "tool", ic, height=36)
-            b.grid(row=i // cols, column=i % cols, padx=3, pady=3)
+            b = btn(tb, "", cmd, "tool", ic, height=th.H_MD, width=10)
+            b.grid(row=i // cols, column=i % cols, padx=3, pady=3, sticky="ew")
             tip(b, tp)
             self.tool_btns[key] = b
         self.rec_btn = self.tool_btns["rec"]
@@ -141,13 +142,13 @@ class MirrorMixin:
         self.m_foot = ctk.CTkFrame(self.mcol, fg_color="transparent")
         self.m_foot.grid(row=4, column=0, sticky="ew", padx=14, pady=(2, 12))
         self.m_foot.columnconfigure(1, weight=1)
-        self.thumb_lbl = ctk.CTkLabel(self.m_foot, text="", width=1)
-        self.thumb_lbl.grid(row=0, column=0)
+        btn(self.m_foot, T("btn.open_folder"), lambda: self.open_folder(paths.app_dir(self.out_label())), "ghost", "folder",
+            height=th.H_SM, size=12).grid(row=0, column=0, sticky="w")
         self.rec_lbl = label(self.m_foot, "", 12, color=th.MUTED)
         self.rec_lbl.grid(row=0, column=1, sticky="ew", padx=6)
         self.rec_lbl.configure(wraplength=130, justify="left")
-        btn(self.m_foot, T("btn.open_folder"), lambda: self.open_folder(paths.app_dir(self.out_label())), "ghost", "folder",
-            height=28, size=12).grid(row=0, column=2, sticky="e")
+        self.thumb_lbl = ctk.CTkLabel(self.m_foot, text="", width=1)
+        self.thumb_lbl.grid(row=0, column=2, sticky="e")
         self.register_drop(self.mcol)
         self.apply_mirror_visibility(initial=True)
         if self._thumb is not None:
@@ -209,7 +210,8 @@ class MirrorMixin:
         return bool(self.msession and self.msession.alive)
 
     def maybe_auto_mirror(self):
-        if self.cfg.mirror_auto_open and self.device_ready and not self.mirror_alive():
+        if self.cfg.mirror_auto_open and self.embedded_mode() and self.cfg.mirror_visible and self.device_ready \
+                and not self.mirror_alive():
             self.start_mirror()
 
     def on_device_connected(self):
@@ -252,7 +254,7 @@ class MirrorMixin:
         title = "APKit - " + (self.dev_info.get("name") or "Android")
         s = MirrorSession(self.device.serial, self.adb.path, self.host if emb else None, dict(vars(self.cfg)),
                           mode="embedded" if emb else "window", log_path=paths.scrcpy_log_file(),
-                          title=title if not emb else "")
+                          title=title if not emb else "", friendly_title=title)
         try:
             s.start()
         except Exception as ex:
@@ -310,15 +312,23 @@ class MirrorMixin:
                 if st != self.m_state:
                     self.m_state = st
                     if s.fell_back and self.embedded_mode():
-                        self.m_note = T("mir.fell_back")
+                        self.m_note = T("mir.fell_back") + (" (%s)" % s.fallback_reason if s.fallback_reason else "")
+                        self.toast(self.m_note, "warn", 8)
                     self.layout_mirror()
                     self.render_mirror_state()
-                self.poll_right_click()
+                    if st == "embedded":
+                        s.focus()
+                if s.aspect_changed:
+                    s.aspect_changed = False
+                    self.layout_mirror()
+                self.poll_input()
         except Exception:
             log.exception("mirror_loop")
         if self.msession is not None and not self._stop.is_set():
-            fast = self.msession.state == "embedded" and self.cfg.right_click == "menu"
-            self._loop_job = self.after(60 if fast else 300, self.mirror_loop)
+            stt = self.msession.state
+            # a procurar a janela do scrcpy: depressa (a janela aparece de relance antes de ser incorporada)
+            delay = 40 if (stt == "starting" and self.embedded_mode()) else (110 if stt == "embedded" else 300)
+            self._loop_job = self.after(delay, self.mirror_loop)
 
     def mirror_tick(self):
         pass
@@ -346,6 +356,9 @@ class MirrorMixin:
             self.layout_mirror()
 
     def device_wh(self) -> tuple[int, int]:
+        sess = self.msession
+        if sess and sess.state == "embedded" and sess.aspect[0] > 0:
+            return sess.aspect  # a proporção que o scrcpy está mesmo a usar (já inclui a rotação)
         wh = self.dev_info.get("wh") or (1080, 2400)
         w, h = wh
         if self.orient in (1, 3):
@@ -390,11 +403,15 @@ class MirrorMixin:
         elif st == "window":
             head, detail, color = T("mir.open_window"), (self.m_note or T("mir.window_hint")), th.OK
         elif st == "embedded":
-            head, detail, color = T("mir.embedded"), self.m_note, th.OK
+            head, detail, color = T("mir.embedded"), self.m_note, th.OK  # detalhe vazio: o ecrã ocupa o espaço
         else:
             head, detail = T("mir.closed"), T("mir.closed_d")
         self.m_status.configure(text=head, text_color=color)
         self.m_detail.configure(text=detail)
+        if detail:  # ligado e incorporado: sem texto extra, o espaço é do telemóvel
+            self.m_detail.grid()
+        else:
+            self.m_detail.grid_remove()
         self.open_btn.configure(text=T("mir.close_btn") if alive else T("mir.retry"),
                                 state="normal" if (self.device_ready or alive) else "disabled")
         icons_name = "x" if alive else "phone"
@@ -491,17 +508,27 @@ class MirrorMixin:
             pass
 
     # ------------------------------------------------------------------ botão direito
-    def poll_right_click(self):
+    def poll_input(self):
+        """Janela do scrcpy incorporada: o clique chega à janela de outro processo, não ao Tk. Aqui (a ~9 Hz, só chamadas
+        baratas ao Win32) dá-se o foco do teclado ao ecrã quando se carrega nele e abre-se o menu do APKit no botão direito."""
         s = self.msession
-        if not (s and s.state == "embedded" and self.cfg.right_click == "menu" and s.win.ok):
+        if not (s and s.state == "embedded" and s.win.ok):
             self._rc_prev = False
             return
-        down = s.win.right_button_down()
-        if down and not self._rc_prev:
-            x, y = s.win.cursor_pos()
-            if s.win.window_at(x, y) == s.hwnd:
+        w = s.win
+        x, y = w.cursor_pos()
+        over = w.window_at(x, y) == s.hwnd
+        ld, lp = w.button_state(0x01)
+        if over and (ld or lp) and not w.has_focus(s.hwnd):
+            log.info("mirror: clique no ecrã incorporado: foco do teclado para hwnd=%#x", s.hwnd)
+            w.focus(s.hwnd)
+        if self.cfg.right_click == "menu":
+            down, was = w.button_state(0x02)
+            if over and (was or (down and not self._rc_prev)):
                 self.mirror_context(x, y)
-        self._rc_prev = down
+            self._rc_prev = down
+        else:
+            self._rc_prev = False
 
     def device_point_at(self, x_root: int, y_root: int) -> tuple[int, int] | None:
         try:

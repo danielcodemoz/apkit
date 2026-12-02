@@ -12,7 +12,7 @@ import customtkinter as ctk
 from . import __version__, config as cfgmod, dialogs, diagnostics, icons, paths, tools, update
 from . import theme as th
 from .i18n import T, get_lang, set_lang
-from .widgets import F, btn, card, entry, label, option, segmented, separator, switch, tip
+from .widgets import F, Flow, PageHeader, btn, card, entry, label, option, segmented, separator, switch, tip
 
 log = logging.getLogger("apkit")
 
@@ -25,17 +25,10 @@ class SettingsMixin:
     def build_page_settings(self, f):
         f.columnconfigure(0, weight=1)
         f.rowconfigure(1, weight=1)
-        head = ctk.CTkFrame(f, fg_color="transparent")
-        head.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 6))
-        head.columnconfigure(0, weight=1)
-        t = ctk.CTkFrame(head, fg_color="transparent")
-        t.grid(row=0, column=0, sticky="w")
-        label(t, T("nav.settings"), 24, "bold").pack(anchor="w")
-        label(t, T("set.subtitle", path=str(paths.appdata())), 13, color=th.MUTED).pack(anchor="w")
-        bt = ctk.CTkFrame(head, fg_color="transparent")
-        bt.grid(row=0, column=1, sticky="e")
-        btn(bt, T("set.about"), self.about_dialog, "secondary", "info", height=36).pack(side="left", padx=4)
-        btn(bt, T("set.reset"), self.reset_settings_ui, "danger", "undo", height=36).pack(side="left", padx=4)
+        hd = PageHeader(f, T("nav.settings"), T("set.subtitle", path=str(paths.appdata())))
+        hd.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 8))
+        hd.add(btn(hd.actions, T("set.about"), self.about_dialog, "secondary", "info", height=th.H_MD))
+        hd.add(btn(hd.actions, T("set.reset"), self.reset_settings_ui, "danger", "undo", height=th.H_MD))
         sc = ctk.CTkScrollableFrame(f, fg_color="transparent", corner_radius=0)
         sc.grid(row=1, column=0, sticky="nsew", padx=(th.PAD - 6, th.PAD - 14), pady=(0, 8))
         sc.columnconfigure((0, 1), weight=1, uniform="s")
@@ -308,10 +301,6 @@ class SettingsMixin:
         mode = "embedded" if value == T("set.mode_embedded") else "window"
         if mode == self.cfg.mirror_mode:
             return
-        if mode == "embedded" and self.dialog(T("set.mode"), T("set.mode_warn"),
-                                              [("yes", T("btn.ok"), "primary"), ("no", T("btn.cancel"), "ghost")]) != "yes":
-            self.rebuild_ui("settings")
-            return
         self.stop_mirror()
         self.cfg.mirror_mode = mode
         self.save_cfg()
@@ -374,10 +363,10 @@ class SettingsMixin:
         label(b, "adb: %s [%s]\nscrcpy: %s [%s] %s" % (adb_p or "—", tools.tool_source(adb_p) or "—", scr_p or "—",
                                                        tools.tool_source(scr_p) or "—", tools.scrcpy_version() if scr_p else ""),
               11, color=th.FAINT, wraplength=360, justify="left").pack(anchor="w", pady=(2, 6))
-        r3 = ctk.CTkFrame(b, fg_color="transparent")
+        r3 = Flow(b, gap=th.GAP)
         r3.pack(fill="x", pady=(4, 0))
-        btn(r3, T("diag.button"), self.export_diagnostic, "secondary", "bug", height=32, size=12).pack(side="left")
-        btn(r3, T("set.open_logs"), lambda: self.open_folder(paths.logs_dir()), "ghost", "folder", height=32, size=12).pack(side="left", padx=6)
+        r3.add(btn(r3, T("diag.button"), self.export_diagnostic, "secondary", "bug", height=th.H_SM, size=12))
+        r3.add(btn(r3, T("set.open_logs"), lambda: self.open_folder(paths.logs_dir()), "ghost", "folder", height=th.H_SM, size=12))
 
     def check_updates(self, silent: bool = False):
         def done(r):
@@ -434,44 +423,47 @@ class SettingsMixin:
 
     # ------------------------------------------------------------------ Sobre
     def about_dialog(self):
+        """Sobre: pequeno e de tamanho fixo; licenças e avisos ficam atrás de botões (janelas com texto deslizável)."""
         sm = tools.scrcpy_meta()
-        d = dialogs.Dialog(self, T("about.title"), 640)
+        d = dialogs.Dialog(self, T("about.title"), 460, heading=" ")
+        d.winfo_children()[0].pack_forget()  # sem título grande repetido: o cabeçalho é o próprio logótipo
         top = ctk.CTkFrame(d.body, fg_color="transparent")
-        top.pack(fill="x")
-        from PIL import ImageTk  # noqa: F401
+        top.pack(fill="x", pady=(4, 0))
         from . import icon as iconmod
 
-        im = iconmod.make_icon(72)
-        self._about_img = ctk.CTkImage(light_image=im, dark_image=im, size=(72, 72))
+        im = iconmod.make_icon(56)
+        self._about_img = ctk.CTkImage(light_image=im, dark_image=im, size=(56, 56))
         ctk.CTkLabel(top, text="", image=self._about_img).pack(side="left")
         tt = ctk.CTkFrame(top, fg_color="transparent")
         tt.pack(side="left", padx=14)
-        label(tt, "APKit %s" % __version__, 22, "bold").pack(anchor="w")
-        label(tt, T("about.tag"), 13, color=th.MUTED).pack(anchor="w")
+        label(tt, "APKit %s" % __version__, 20, "bold").pack(anchor="w")
         label(tt, "© 2026 Daniel Marcos", 12, color=th.FAINT).pack(anchor="w")
-        separator(d.body).pack(fill="x", pady=12)
-        label(d.body, T("about.third"), 13, "bold").pack(anchor="w")
-        txt = ("scrcpy %s — Genymobile / Romain Vimont\n© 2018 Genymobile · © 2018-2026 Romain Vimont\n"
-               "Apache License 2.0 — %s\n\nadb (Android Debug Bridge) — © The Android Open Source Project (Apache-2.0),\n"
-               "Android SDK Platform-Tools — %s\n\nFFmpeg (LGPL), SDL3 (zlib), libusb (LGPL), customtkinter (MIT),\n"
-               "tkinterdnd2 (MIT), Pillow (HPND)." % (sm.get("version", "?"), sm.get("homepage", ""), "https://developer.android.com/studio/terms"))
-        label(d.body, txt, 12, color=th.MUTED, justify="left", wraplength=590).pack(anchor="w", pady=(4, 8))
-        label(d.body, T("about.notmod"), 11, color=th.FAINT, justify="left", wraplength=590).pack(anchor="w")
+        label(d.body, T("about.tag"), 12, color=th.MUTED, justify="left", wraplength=410).pack(anchor="w", pady=(10, 6))
+        separator(d.body).pack(fill="x", pady=(2, 8))
+        label(d.body, "scrcpy %s (Apache-2.0) · adb · FFmpeg · SDL3 · libusb\ncustomtkinter · tkinterdnd2 · Pillow" % sm.get("version", "?"),
+              11, color=th.MUTED, justify="left", wraplength=410).pack(anchor="w")
+
+        def notices():
+            txt = ("scrcpy %s — Genymobile / Romain Vimont\n© 2018 Genymobile · © 2018-2026 Romain Vimont\n"
+                   "Apache License 2.0 — %s\n\nadb (Android Debug Bridge) — © The Android Open Source Project (Apache-2.0),\n"
+                   "Android SDK Platform-Tools — %s\n\nFFmpeg (LGPL), SDL3 (zlib), libusb (LGPL), customtkinter (MIT),\n"
+                   "tkinterdnd2 (MIT), Pillow (HPND).\n\n%s" % (sm.get("version", "?"), sm.get("homepage", ""),
+                                                           "https://developer.android.com/studio/terms", T("about.notmod")))
+            dialogs.show_text(self, T("about.third"), txt, T("btn.close"), T("btn.copy"), width=620, height=300)
 
         def view(rel_candidates, title):
             base = tools.resource_dir()
             for rel in rel_candidates:
                 p = base / rel
                 if p.exists():
-                    dialogs.show_text(self, title, p.read_text(encoding="utf-8", errors="replace"), T("btn.close"), T("btn.copy"), width=800, height=480)
+                    dialogs.show_text(self, title, p.read_text(encoding="utf-8", errors="replace"), T("btn.close"), T("btn.copy"), width=800, height=400)
                     return
             self.toast(T("about.missing"), "warn")
 
         d.button(T("btn.close"), None, "primary")
-        d.button(T("about.licence"), None, "secondary", "file", keep=True,
+        d.button(T("about.b_third"), None, "secondary", None, keep=True, command=notices)
+        d.button(T("about.b_lic"), None, "secondary", None, keep=True,
                  command=lambda: view(["third_party/licenses/scrcpy-LICENSE-Apache-2.0.txt", "licenses/scrcpy-LICENSE-Apache-2.0.txt"], "scrcpy — Apache License 2.0"))
-        d.button(T("about.notices"), None, "secondary", "list", keep=True,
+        d.button(T("about.b_notices"), None, "secondary", None, keep=True,
                  command=lambda: view(["THIRD-PARTY-NOTICES.md"], "THIRD-PARTY-NOTICES"))
-        d.button("scrcpy ↗", None, "secondary", "external", keep=True,
-                 command=lambda: __import__("webbrowser").open(sm.get("homepage", "https://github.com/Genymobile/scrcpy")))
         d.run()

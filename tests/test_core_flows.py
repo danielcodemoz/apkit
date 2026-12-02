@@ -24,7 +24,8 @@ def app(tmp_path, monkeypatch):
 def test_device_is_detected(app):
     assert wait_until(app, lambda: app.device_ready, 40)
     assert app.dev_info.get("name") == "OPPO A40"
-    assert "OPPO A40" in app.chip.cget("text")
+    assert wait_until(app, lambda: app._splash is None, 40)  # durante o arranque a barra está compacta (janela escondida)
+    assert wait_until(app, lambda: "OPPO A40" in app.chip.cget("text"), 10)
     assert app.m_state in ("idle", "starting")  # o espelho NÃO abre sozinho
 
 
@@ -40,11 +41,11 @@ def test_install_apk_flow(app, tmp_path):
     assert app.cfg.find("com.example.core").apk == apk
 
 
-def test_mirror_default_path_opens_scrcpy_in_its_own_window(app, tmp_path):
+def test_mirror_without_win32_opens_scrcpy_in_a_window(app, tmp_path):  # fora do Windows o «incorporado» recua para a janela
     from apkit import paths
 
     assert wait_until(app, lambda: app.device_ready, 40)
-    assert app.cfg.mirror_mode == "window" and not app.cfg.experimental and not app.embedded_mode()
+    assert app.cfg.mirror_mode == "embedded" and not app.cfg.experimental and not app.embedded_mode()  # Linux: sem Win32
     app.start_mirror()
     assert app.msession is not None and app.msession.mode == "window"
     assert wait_until(app, lambda: app.m_state == "window", 10), app.m_state
@@ -98,13 +99,15 @@ def test_diagnostic_zip_contains_logs_and_versions(app, tmp_path):
 def test_idle_does_not_spawn_adb_per_second(app, tmp_path):
     """Parado, só o `adb devices` corre (v0.2.0 lançava ~3 processos adb por segundo)."""
     assert wait_until(app, lambda: app.device_ready, 40)
-    pump(app, 4)
+    assert wait_until(app, lambda: app._splash is None, 40)  # o arranque (ecrã inicial + pré-construção) não conta
+    pump(app, 6)
     log = tmp_path / "adb.log"
     n0 = len(log.read_text().splitlines())
     pump(app, 12)
     lines = log.read_text().splitlines()[n0:]
     assert len(lines) <= 8, lines  # ≤ 4 por 12 s (3 s) + folga
-    assert all(" devices" in ln or ln.strip().endswith("devices -l") or "devices" in ln for ln in lines if "logcat" not in ln), lines
+    other = [ln for ln in lines if "devices" not in ln and "logcat" not in ln]
+    assert len(other) <= 2, other  # as leituras lentas (ex.: pidof da app activa, com o separador visível) não são por segundo
 
 
 def test_tools_prefer_system_first(tmp_path, monkeypatch):

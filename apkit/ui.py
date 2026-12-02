@@ -103,6 +103,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self._toast_job = None
         self._building = False
         self._alert_title = False
+        self._prebuild: list[str] = []
 
         self.init_apps()
         self.init_device()
@@ -129,10 +130,32 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.after(50, self._pump)
         self.after(1000, self._tick)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._prebuild = [p for p in ("device", "errors", "files", "settings") if p not in self.pages]
         self._wait_splash()
+
+    def ensure_page(self, pid: str):
+        """Constrói a página uma só vez (fica em cache: mudar de separador depois disso só mostra/esconde)."""
+        if pid not in self.pages:
+            t0 = time.perf_counter()
+            f = ctk.CTkFrame(self.main, fg_color=th.BG, corner_radius=0)
+            self.pages[pid] = f
+            f._align_page = True  # type: ignore[attr-defined]  # layout_check: blocos com a mesma margem
+            getattr(self, "build_page_" + pid)(f)
+            log.info("página %s construída em %.0f ms", pid, (time.perf_counter() - t0) * 1000)
+        return self.pages[pid]
 
     def _wait_splash(self):
         sp = self._splash
+        # enquanto o ecrã inicial está à vista, constrói as outras páginas (uma por ciclo): a 1.ª visita a cada
+        # separador deixa de custar 0,2–1 s; o utilizador já está à espera do arranque de qualquer forma
+        if sp and self._prebuild and sp.elapsed < splashmod.DURATION + 8:
+            pid = self._prebuild.pop(0)
+            try:
+                self.ensure_page(pid)
+            except Exception:
+                log.exception("pré-construção de %s", pid)
+            self.after(5, self._wait_splash)
+            return
         if sp and sp.elapsed < splashmod.DURATION:
             self.after(30, self._wait_splash)
             return
@@ -307,6 +330,8 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             bottom = ctk.CTkFrame(self, fg_color=th.BAR, corner_radius=0, height=30)
             bottom.grid(row=2, column=0, sticky="ew")
             bottom.grid_propagate(False)
+            self.act_lbl = ctk.CTkLabel(bottom, text="", font=F(12), text_color=th.accent(), anchor="w")
+            self.act_lbl.pack(side="left", padx=(16, 0))
             self.msg = ctk.CTkLabel(bottom, text="", font=F(12), text_color=th.TEXT, anchor="w")
             self.msg.pack(side="left", padx=16)
             ctk.CTkLabel(bottom, text="APKit %s" % __version__, font=F(11), text_color=th.FAINT).pack(side="right", padx=16)
@@ -320,8 +345,22 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             self.page = ""
             self.show_page(target)
             self.render_all()
+            if not getattr(self, "_splash", None):  # reconstrução (tema/idioma): refaz as outras páginas em segundo plano
+                self._prebuild = [p for p in ("apps", "device", "errors", "files", "settings") if p not in self.pages]
+                self.after(400, self._idle_prebuild)
         finally:
             self._building = False
+
+    def _idle_prebuild(self):
+        """Uma página por vez, só se a interface estiver parada (sem diálogos nem janela a ser mexida)."""
+        if self._stop.is_set() or not self._prebuild:
+            return
+        try:
+            self.ensure_page(self._prebuild.pop(0))
+        except Exception:
+            log.exception("pré-construção")
+        if self._prebuild:
+            self.after(300, self._idle_prebuild)
 
     def logical_width(self) -> int:
         return int(self.winfo_width() / (self._get_window_scaling() or 1.0))
@@ -362,11 +401,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             return
         for f in self.pages.values():
             f.grid_forget()
-        if pid not in self.pages:
-            f = ctk.CTkFrame(self.main, fg_color=th.BG, corner_radius=0)
-            self.pages[pid] = f
-            getattr(self, "build_page_" + pid)(f)
-        self.pages[pid].grid(row=0, column=0, sticky="nsew")
+        self.ensure_page(pid).grid(row=0, column=0, sticky="nsew")
         self.page = pid
         if pid != "settings":
             self.cfg.last_tab = pid
@@ -505,7 +540,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         if ready and e and now >= self._pids_due:
             self._pids_due = now + self.PIDS_SEC
             pids = (e.package, self.adb.pids(e.package))
-        if ready and self.mirror_embedded_active() and now >= self._orient_due:
+        if ready and self.mirror_embedded_active() and self.msession.aspect[0] == 0 and now >= self._orient_due:  # só sem a proporção do Win32
             self._orient_due = now + self.ORIENT_SEC
             orient = self.adb.orientation()
         self.post(lambda: self._on_poll(dev, devices, err, info, versions, live, mem, orient, pids))
@@ -677,5 +712,8 @@ def setup_logging():
 def main():
     setup_logging()
     log.info("APKit %s a arrancar", __version__)
+    from . import embed
+
+    embed.enable_mixed_dpi_hosting()  # antes de criar a janela: deixa-a hospedar o scrcpy (outro processo) com SetParent
     app = App()
     app.mainloop()

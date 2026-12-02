@@ -59,16 +59,21 @@ class Dialog(ctk.CTkToplevel):
         self.destroy()
 
     def run(self, max_h: float = 0.88):
+        """Mostra o diálogo. Tamanhos em píxeis LÓGICOS: o CTk multiplica a geometria pela escala do Windows (125/150 %),
+        por isso a altura pedida (física) tem de ser dividida pela escala; antes os diálogos ficavam 25-50 % maiores."""
         self.update_idletasks()
-        h = min(self.winfo_reqheight(), int(self.winfo_screenheight() * max_h))
-        w = self.width
+        sc = self._get_window_scaling() or 1.0
+        h = min(int(self.winfo_reqheight() / sc) + 2, int(self.winfo_screenheight() / sc * max_h))
+        w = min(self.width, int(self.winfo_screenwidth() / sc) - 24)
         try:
             p = self.parent.winfo_toplevel()
-            x = p.winfo_rootx() + max((p.winfo_width() - w) // 2, 0)
-            y = p.winfo_rooty() + max((p.winfo_height() - h) // 3, 0)
+            x = p.winfo_rootx() + max((p.winfo_width() - int(w * sc)) // 2, 0)
+            y = p.winfo_rooty() + max((p.winfo_height() - int(h * sc)) // 3, 0)
         except Exception:
             x, y = 100, 80
-        self.geometry("%dx%d+%d+%d" % (w, h, max(x, 0), max(y, 0)))
+        x = max(0, min(x, self.winfo_screenwidth() - int(w * sc)))
+        y = max(0, min(y, self.winfo_screenheight() - int(h * sc) - 40))
+        self.geometry("%dx%d+%d+%d" % (w, h, x, y))
         self.transient(self.parent.winfo_toplevel())
         try:
             self.wait_visibility()

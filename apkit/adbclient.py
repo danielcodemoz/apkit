@@ -467,6 +467,10 @@ class Adb:
         r = self.sh("mkdir -p %s 2>&1" % q(path), timeout=15)
         return r.ok and "denied" not in r.out.lower() and "Read-only" not in r.out, r.text
 
+    def list_names(self, remote_dir: str) -> set[str]:
+        r = self.sh("ls -1 %s 2>/dev/null" % q(remote_dir.rstrip("/") + "/"), timeout=15)
+        return {ln.strip() for ln in r.out.splitlines() if ln.strip()}
+
     def push_to(self, local: str, remote_dir: str) -> tuple[bool, str]:
         r = self.run("push", local, remote_dir.rstrip("/") + "/", timeout=600)
         return r.ok and "pushed" in r.text, r.text
