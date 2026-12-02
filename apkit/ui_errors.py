@@ -30,7 +30,8 @@ class ErrorsMixin:
         self.log_store: collections.deque = collections.deque(maxlen=self.cfg.log_max_lines)
         self.counts = {"crash": 0, "error": 0, "warn": 0}
         self._recent_fatal: dict[int, str] = {}
-        self.pending: list[tuple] = []
+        # em pausa o registo continua a chegar: sem limite crescia sem fim (horas em pausa = centenas de MB)
+        self.pending: collections.deque = collections.deque(maxlen=self.cfg.log_max_lines)
         self.paused = False
         self._log_gone = False
         self._log_started = 0.0
