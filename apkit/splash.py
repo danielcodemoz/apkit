@@ -100,7 +100,7 @@ class Splash(tk.Toplevel):
         s_ = self.s
         self.logo_id = self.cv.create_image(self.W // 2, s_(120), anchor="center")
         self.ring = self.cv.create_oval(0, 0, 0, 0, outline=self.acc, width=2)
-        fam = th.FONT or "TkDefaultFont"
+        fam = th.family()
         self.title = self.cv.create_text(self.W // 2, s_(232), text="APKit", fill=self.bg, font=(fam, -s_(34), "bold"))
         self.sub = self.cv.create_text(self.W // 2, s_(264), text=subtitle, fill=self.bg, font=(fam, -s_(15)))
         self.ver = self.cv.create_text(self.W - s_(16), self.H - s_(16), text=version, fill=self.bg, anchor="se", font=(fam, -s_(12)))

@@ -144,7 +144,7 @@ def test_tooltip_and_file_rows_are_big(tmp_path, monkeypatch):
         pump(app, 0.1)
         lab = [c for c in tt.tip.winfo_children()][0]
         import tkinter.font as tkfont
-        size = abs(int(tkfont.Font(font=lab.cget("font")).cget("size")))  # px (negativo = píxeis)
+        size = abs(int(str(lab.cget("font")).split()[-2]))  # «família -14 bold»: píxeis (negativo)
         assert size >= int(14 * sc) - 1, size
         tt._leave()
     finally:

@@ -137,7 +137,7 @@ class Tooltip:
             self.tip.attributes("-topmost", True)
             # 14 px lógicos (≥ 13–14 px pedidos), com folga à volta: legível sem esforço
             lab = tk.Label(self.tip, text=self.text, bg=th.pick(th.RAISED), fg=th.pick(th.TEXT), bd=0,
-                           padx=int(12 * sc), pady=int(7 * sc), font=(th.FONT or "TkDefaultFont", -int(round(14 * sc)), "bold"),
+                           padx=int(12 * sc), pady=int(7 * sc), font=(th.family(), -int(round(14 * sc)), "bold"),
                            highlightthickness=1, highlightbackground=th.pick(th.BORDER), justify="left")
             lab.pack()
             self.tip.update_idletasks()

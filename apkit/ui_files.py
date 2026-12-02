@@ -144,7 +144,7 @@ class FilesMixin:
             pass
         sc = self.tk_scale()
         bg, fg = th.pick(th.SURFACE), th.pick(th.TEXT)
-        fam = th.FONT or "TkDefaultFont"
+        fam = th.family()
         for name, fpx, hpx, row in (("Apk.Treeview", self.FILE_FONT, self.FILE_HEAD_FONT, self.FILE_ROW),
                                     ("Apk.Push.Treeview", 13, 13, 32)):
             st.configure(name, background=bg, fieldbackground=bg, foreground=fg, borderwidth=0, rowheight=int(row * sc),

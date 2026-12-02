@@ -233,6 +233,18 @@ def preview_colors(name: str, accent_name_: str = "") -> dict:
     return th
 
 
+def family() -> str:
+    """Nome de família para fontes tk/ttk dadas em píxeis (a «TkDefaultFont» é um nome de fonte, não uma família)."""
+    if FONT:
+        return FONT
+    try:
+        import tkinter.font as tkfont
+
+        return tkfont.nametofont("TkDefaultFont").actual("family")
+    except Exception:
+        return "DejaVu Sans"
+
+
 def font(size: int = 13, weight: str = "normal") -> ctk.CTkFont:
     return ctk.CTkFont(family=FONT, size=size, weight=weight)
 
