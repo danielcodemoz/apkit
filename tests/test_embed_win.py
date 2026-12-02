@@ -114,12 +114,27 @@ def _until(root, cond, timeout=15):
     return None
 
 
+def _new_tk():
+    """tk.Tk() no runner do Windows falha de vez em quando («Can't find a usable init.tcl»): repete antes de desistir."""
+    import tkinter as tk
+
+    last = None
+    for _ in range(4):
+        try:
+            return tk.Tk()
+        except tk.TclError as e:  # pragma: no cover - só no CI
+            last = e
+            time.sleep(1.0)
+    raise last  # type: ignore[misc]
+
+
+
 @needs_win
 def test_sdl3_window_is_embedded_resized_follows_rotation_and_gets_mouse():
     import ctypes
     import tkinter as tk
 
-    root = tk.Tk()
+    root = _new_tk()
     root.geometry("700x900+50+50")
     host = tk.Frame(root, bg="black", width=300, height=620)
     host.place(x=40, y=40, width=300, height=620)
@@ -197,7 +212,7 @@ def test_sdl3_window_is_embedded_resized_follows_rotation_and_gets_mouse():
 def test_window_not_found_times_out_to_fallback(monkeypatch):
     import tkinter as tk
 
-    root = tk.Tk()
+    root = _new_tk()
     host = tk.Frame(root, width=200, height=300)
     host.pack()
     root.update()
@@ -239,7 +254,7 @@ def test_each_method_works_with_a_real_sdl3_window(method):
     """Cada método, forçado, mete a janela SDL3 real sobre/dentro do frame do ecrã e segue-o."""
     import tkinter as tk
 
-    root = tk.Tk()
+    root = _new_tk()
     root.geometry("700x900+60+60")
     host = tk.Frame(root, bg="black", width=300, height=620)
     host.place(x=40, y=40, width=300, height=620)
@@ -304,7 +319,7 @@ def test_sdl_that_resets_the_style_falls_through_to_overlay():
     sobreposição assume, sem janela solta e sem aviso."""
     import tkinter as tk
 
-    root = tk.Tk()
+    root = _new_tk()
     root.geometry("700x900+60+60")
     host = tk.Frame(root, bg="black", width=300, height=620)
     host.place(x=40, y=40, width=300, height=620)
