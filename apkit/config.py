@@ -127,6 +127,8 @@ class Config:
     @classmethod
     def from_json(cls, d: dict) -> "Config":
         c = cls()
+        if not isinstance(d, dict):  # ficheiro com JSON válido mas de outro tipo (ex.: uma lista)
+            return c
         for k, default in SETTING_DEFAULTS.items():
             if k not in d:
                 continue
@@ -146,9 +148,13 @@ class Config:
         if c.theme != "system" and c.theme not in _theme_names():
             c.theme = "dark"
         c.log_max_lines = max(500, min(c.log_max_lines, 50000))
-        apps = []
-        for a in d.get("apps", []):
-            if isinstance(a, dict) and a.get("package"):
+        if not 0 <= c.mirror_max_size <= 8192:  # 0 = tamanho original; o resto não é um valor válido do scrcpy
+            c.mirror_max_size = SETTING_DEFAULTS["mirror_max_size"]
+        apps, seen = [], set()
+        raw_apps = d.get("apps", [])
+        for a in raw_apps if isinstance(raw_apps, list) else []:
+            if isinstance(a, dict) and a.get("package") and str(a["package"]) not in seen:  # sem duplicados
+                seen.add(str(a["package"]))
                 apps.append(AppEntry(str(a.get("name") or a["package"]), str(a["package"]), str(a.get("apk") or ""),
                                      bool(a.get("fav", False))))
         if "apps" in d:
@@ -177,8 +183,14 @@ def _atomic_write(path: Path, text: str) -> None:
 def load_config() -> Config:
     f = paths.config_file()
     try:
-        return Config.from_json(json.loads(f.read_text(encoding="utf-8")))
-    except (OSError, ValueError, TypeError):
+        # utf-8-sig: o Bloco de Notas do Windows grava com BOM e o json.loads rejeita-o
+        return Config.from_json(json.loads(f.read_text(encoding="utf-8-sig")))
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        if isinstance(e, ValueError) and f.exists():  # ficheiro estragado: guarda-o antes de o próximo save o apagar
+            try:
+                os.replace(f, f.with_suffix(".json.bad"))
+            except OSError:
+                pass
         return Config()
 
 
