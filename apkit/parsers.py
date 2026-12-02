@@ -220,33 +220,47 @@ CRASH_MARKERS = (
 )
 
 
+LEVEL_ORDER = {"crash": 0, "error": 1, "warn": 2, "info": 3}
+
+
 def classify_log_line(
     line: LogLine,
     pids: set[int],
     package: str = "",
     include_warnings: bool = False,
+    min_level: str = "",
 ) -> str | None:
-    """Devolve 'crash', 'error', 'warn' ou None (linha a ignorar).
+    """Devolve 'crash', 'error', 'warn', 'info' ou None (linha a ignorar).
 
-    Mantém só linhas do app seleccionado (pelo pid, ou que mencionem o pacote)
-    com nível erro/fatal e tudo o que é falha grave ("FATAL EXCEPTION", ANR...).
-    Sem app seleccionado (package vazio) aceita erros de todo o telemóvel.
+    Mantém só linhas do app seleccionado (pelo pid, ou que mencionem o pacote).
+    `min_level`: 'crash' (só falhas), 'error' (por omissão), 'warn' (+avisos) ou
+    'info' (+informação, só do app). Sem app seleccionado (package vazio) aceita
+    erros de todo o telemóvel (nunca informação, para não inundar).
     """
+    level = min_level or ("warn" if include_warnings else "error")
+    if level not in LEVEL_ORDER:
+        level = "error"
     mine = True
     if package:
         mine = line.pid in pids or package in line.msg or package in line.tag
     if not mine:
         return None
     text = line.tag + " " + line.msg
-    if line.level in ("E", "F", "A"):
-        if any(k in text for k in CRASH_MARKERS) or line.level in ("F", "A"):
-            return "crash"
-        return "error"
-    if any(k in text for k in ("FATAL EXCEPTION", "ANR in", "Fatal signal")):
-        return "crash"
-    if include_warnings and line.level == "W":
-        return "warn"
-    return None
+    crash = any(k in text for k in CRASH_MARKERS)
+    kind: str | None = None
+    if line.level in ("F", "A"):
+        kind = "crash"
+    elif line.level == "E":
+        kind = "crash" if crash else "error"
+    elif any(k in text for k in ("FATAL EXCEPTION", "ANR in", "Fatal signal")):
+        kind = "crash"
+    elif line.level == "W":
+        kind = "warn"
+    elif line.level in ("I", "D", "V") and package:
+        kind = "info"
+    if kind is None:
+        return None
+    return kind if LEVEL_ORDER[kind] <= LEVEL_ORDER[level] else None
 
 
 # --------------------------------------------------------------------------
@@ -287,3 +301,276 @@ def build_report(
 
 def safe_filename(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", s).strip("_") or "app"
+
+
+# --------------------------------------------------------------------------
+# informação do telemóvel
+# --------------------------------------------------------------------------
+
+
+def parse_battery(output: str) -> dict:
+    """`dumpsys battery` -> {level, status, temp_c, powered}."""
+    d: dict = {}
+    for raw in output.splitlines():
+        line = raw.strip()
+        if ":" not in line:
+            continue
+        k, v = [x.strip() for x in line.split(":", 1)]
+        d[k] = v
+    out: dict = {}
+    try:
+        out["level"] = int(d["level"])
+    except (KeyError, ValueError):
+        pass
+    try:
+        out["temp_c"] = int(d["temperature"]) / 10.0
+    except (KeyError, ValueError):
+        pass
+    status = {"2": "charging", "3": "discharging", "4": "not_charging", "5": "full"}.get(d.get("status", ""), "")
+    if status:
+        out["status"] = status
+    out["powered"] = any(d.get(k) == "true" for k in ("AC powered", "USB powered", "Wireless powered"))
+    return out
+
+
+def parse_df(output: str) -> dict:
+    """`df -k /data` (ou `df /data`) -> {total, used, avail} em bytes."""
+    lines = [x for x in output.splitlines() if x.strip()]
+    for line in reversed(lines):
+        parts = line.split()
+        nums = [p for p in parts[1:4] if p.isdigit()]
+        if len(nums) == 3:
+            total, used, avail = (int(n) * 1024 for n in nums)
+            return {"total": total, "used": used, "avail": avail}
+    return {}
+
+
+def parse_wm_size(output: str) -> tuple[int, int] | None:
+    """`wm size` -> (largura, altura); o 'Override' tem prioridade."""
+    best = None
+    for m in re.finditer(r"(Physical|Override) size:\s*(\d+)x(\d+)", output):
+        val = (int(m.group(2)), int(m.group(3)))
+        if m.group(1) == "Override" or best is None:
+            best = val
+    return best
+
+
+def parse_wm_density(output: str) -> int | None:
+    best = None
+    for m in re.finditer(r"(Physical|Override) density:\s*(\d+)", output):
+        if m.group(1) == "Override" or best is None:
+            best = int(m.group(2))
+    return best
+
+
+def parse_pm_path(output: str) -> list[str]:
+    return [x.strip()[len("package:"):] for x in output.splitlines() if x.strip().startswith("package:")]
+
+
+def parse_file_size(output: str) -> int | None:
+    """Tamanho de `stat -c %s f` ou de `ls -l f`; None se o ficheiro não existe."""
+    text = output.strip()
+    if not text or "No such file" in text or "not found" in text:
+        return None
+    if text.isdigit():
+        return int(text)
+    m = re.search(r"^[-lrwxsStT]{10}\S*\s+\d+\s+\S+\s+\S+\s+(\d+)\s", text, re.M)
+    return int(m.group(1)) if m else None
+
+
+def parse_abilist(output: str) -> list[str]:
+    return [x for x in re.split(r"[,\s]+", output.strip()) if x]
+
+
+# --------------------------------------------------------------------------
+# dumpsys package (detalhe)
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class PkgDetails:
+    package: str = ""
+    version_name: str = ""
+    version_code: int = 0
+    min_sdk: int = 0
+    target_sdk: int = 0
+    uid: str = ""
+    first_install: str = ""
+    last_update: str = ""
+    installer: str = ""
+    code_path: str = ""
+    abi: str = ""
+    debuggable: bool = False
+    flags: list = None  # type: ignore[assignment]
+    requested: list = None  # type: ignore[assignment]
+    runtime: dict = None  # type: ignore[assignment]  # permissão -> concedida
+    install_perms: dict = None  # type: ignore[assignment]
+    activities: list = None  # type: ignore[assignment]
+
+    def __post_init__(self):
+        self.flags = self.flags or []
+        self.requested = self.requested or []
+        self.runtime = self.runtime or {}
+        self.install_perms = self.install_perms or {}
+        self.activities = self.activities or []
+
+
+def parse_package_details(output: str, package: str) -> PkgDetails | None:
+    if not output or "Unable to find package" in output:
+        return None
+    i = output.find("Package [%s]" % package)
+    if i < 0:
+        return None
+    text = output[i:]
+    # termina no próximo "Package [" de outro pacote, ou numa secção de topo
+    m_next = re.search(r"\n(?:  Package \[|[A-Z][^\n]*:\n)", text[10:])
+    if m_next:
+        text = text[: 10 + m_next.start()]
+    d = PkgDetails(package=package)
+
+    def g(pat: str, cast=str):
+        m = re.search(pat, text)
+        if not m:
+            return cast()
+        try:
+            return cast(m.group(1))
+        except ValueError:
+            return cast()
+
+    d.version_code = g(r"versionCode=(\d+)", int)
+    d.version_name = g(r"versionName=(\S+)")
+    d.min_sdk = g(r"minSdk=(\d+)", int)
+    d.target_sdk = g(r"targetSdk=(\d+)", int)
+    d.uid = g(r"userId=(\d+)")
+    d.first_install = g(r"firstInstallTime=([^\n]+)").strip()
+    d.last_update = g(r"lastUpdateTime=([^\n]+)").strip()
+    inst = g(r"installerPackageName=(\S+)")
+    d.installer = "" if inst == "null" else inst
+    d.code_path = g(r"codePath=(\S+)")
+    d.abi = g(r"primaryCpuAbi=(\S+)")
+    fl = re.search(r"\n\s+flags=\[([^\]]*)\]", text)
+    d.flags = fl.group(1).split() if fl else []
+    d.debuggable = "DEBUGGABLE" in d.flags
+
+    section = ""
+    for raw in text.splitlines():
+        s = raw.strip()
+        if s.startswith("requested permissions:"):
+            section = "req"
+            continue
+        if s.startswith("install permissions:"):
+            section = "inst"
+            continue
+        if s.startswith("runtime permissions:"):
+            section = "run"
+            continue
+        if s.endswith(":") and not s.startswith("android.") and not s.startswith("com."):
+            section = ""
+            continue
+        if section == "req" and re.match(r"^[\w.]+$", s):
+            d.requested.append(s)
+        elif section in ("inst", "run"):
+            m = re.match(r"^([\w.]+): granted=(true|false)", s)
+            if m:
+                (d.runtime if section == "run" else d.install_perms)[m.group(1)] = m.group(2) == "true"
+            elif s and not m:
+                section = "" if not re.match(r"^[\w.]+:", s) else section
+    # actividades do resolver (só as que têm intent-filter)
+    acts = []
+    for m in re.finditer(r"\s%s/(\S+) filter" % re.escape(package), output):
+        n = m.group(1)
+        n = package + n if n.startswith(".") else n
+        if n not in acts:
+            acts.append(n)
+    d.activities = acts
+    return d
+
+
+def human_bytes(n: float) -> str:
+    n = float(n)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return ("%d %s" % (n, unit)) if unit == "B" else ("%.1f %s" % (n, unit))
+        n /= 1024
+    return "%.1f TB" % n
+
+
+# --------------------------------------------------------------------------
+# erros do adb e ligação sem fios
+# --------------------------------------------------------------------------
+
+
+def classify_adb_error(text: str) -> str:
+    """Código curto para mensagens de erro do adb: no_device|unauthorized|offline|more_than_one|''."""
+    t = (text or "").lower()
+    if "unauthorized" in t:
+        return "unauthorized"
+    if "more than one device" in t:
+        return "more_than_one"
+    if "device offline" in t:
+        return "offline"
+    if "no devices" in t or re.search(r"device ('[^']*' )?not found", t) or "no such device" in t \
+            or "device disconnected" in t or "device still authorizing" in t:
+        return "no_device"
+    return ""
+
+
+def parse_pair_result(output: str) -> tuple[bool, str]:
+    t = output.strip()
+    if "Successfully paired" in t:
+        return True, t
+    return False, t
+
+
+def parse_connect_result(output: str) -> tuple[bool, str]:
+    t = output.strip()
+    ok = ("connected to" in t or "already connected" in t) and "failed" not in t and "cannot" not in t
+    return ok, t
+
+
+HOSTPORT_RE = re.compile(r"^(\d{1,3}(?:\.\d{1,3}){3}|[A-Za-z0-9._-]+):(\d{2,5})$")
+
+
+def valid_hostport(s: str) -> bool:
+    m = HOSTPORT_RE.match(s.strip())
+    return bool(m) and 1 <= int(m.group(2)) <= 65535
+
+
+# --------------------------------------------------------------------------
+# screenrecord: diagnóstico da saída de erro
+# --------------------------------------------------------------------------
+
+
+def diagnose_screenrecord(output: str, rc: int | None = None) -> str:
+    """Código da causa provável: permission|encoder|storage|usage|secure|no_binary|killed|unknown."""
+    t = (output or "").lower()
+    if "permission denied" in t or "operation not permitted" in t or "eacces" in t:
+        return "permission"
+    if "no space left" in t or "enospc" in t:
+        return "storage"
+    if "no such file or directory" in t and "screenrecord" not in t.split("no such file")[0][-40:]:
+        return "path"
+    if any(k in t for k in ("unable to configure", "configure failed", "unsupported", "mediacodec", "codec",
+                           "encoder", "invalid argument", "err=-", "illegalargument", "try --size")):
+        return "encoder"
+    if "usage:" in t or "unknown option" in t or "invalid option" in t:
+        return "usage"
+    if "secure" in t or "flag_secure" in t:
+        return "secure"
+    if "not found" in t and "screenrecord" in t:
+        return "no_binary"
+    if rc in (137, 143, -9, -15):
+        return "killed"
+    return "unknown"
+
+
+def scaled_size(width: int, height: int, long_edge: int) -> str:
+    """Tamanho WxH com o lado maior limitado a `long_edge` (números pares, mantém proporção)."""
+    scale = min(1.0, long_edge / float(max(width, height)))
+    w = max(2, int(width * scale) // 2 * 2)
+    h = max(2, int(height * scale) // 2 * 2)
+    return "%dx%d" % (w, h)
+
+
+def is_mp4(header: bytes) -> bool:
+    return len(header) >= 12 and header[4:8] == b"ftyp"

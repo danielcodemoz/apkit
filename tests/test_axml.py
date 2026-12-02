@@ -78,3 +78,32 @@ def test_invalid_files(tmp_path):
         axml.read_apk(str(tmp_path / "missing.apk"))
     with pytest.raises(axml.ApkError):
         axml.parse_manifest(b"\x00\x00\x00\x00")
+
+
+def _end(name_i):
+    return struct.pack("<HHIIIII", 0x103, 16, 24, 1, 0xFFFFFFFF, 0xFFFFFFFF, name_i)
+
+
+def build_full_manifest(package="com.example.demo"):
+    names = ["package", "versionName", "versionCode", "manifest", "uses-permission", "name", "application",
+             "debuggable", "activity", "intent-filter", "action", "category", "android.permission.CAMERA",
+             ".MainActivity", "android.intent.action.MAIN", "android.intent.category.LAUNCHER", package, "1.2"]
+    chunks = _pool(names, True)
+    chunks += _start(3, [(0, 3, 16, 16), (1, 3, 17, 17), (2, 0x10, 5, 0xFFFFFFFF)])
+    chunks += _start(4, [(5, 3, 12, 12)]) + _end(4)
+    chunks += _start(6, [(7, 0x12, 0xFFFFFFFF, 0xFFFFFFFF)])
+    chunks += _start(8, [(5, 3, 13, 13)])
+    chunks += _start(9, [])
+    chunks += _start(10, [(5, 3, 14, 14)]) + _end(10)
+    chunks += _start(11, [(5, 3, 15, 15)]) + _end(11)
+    chunks += _end(9) + _end(8) + _end(6) + _end(3)
+    return struct.pack("<HHI", 3, 8, 8 + len(chunks)) + chunks
+
+
+def test_manifest_activities_permissions_launcher():
+    info = axml.parse_manifest(build_full_manifest())
+    assert info.package == "com.example.demo" and info.version_code == 5 and info.version_name == "1.2"
+    assert info.permissions == ["android.permission.CAMERA"]
+    assert info.activities == ["com.example.demo.MainActivity"]
+    assert info.launcher == "com.example.demo.MainActivity"
+    assert info.debuggable is True

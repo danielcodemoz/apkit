@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""adb falso para testes/QA (simula um OPPO A40). Estado em $FAKE_ADB_STATE (pasta)."""
-import json, os, sys, time, signal
+"""adb falso para testes/QA (simula um OPPO A40). Estado em $FAKE_ADB_STATE (pasta).
+
+Chaves úteis em state.json: mode (device|unauthorized|none), restricted, incompatible{pkg},
+crash_on_launch{pkg}, rec_mode (ok|needs_size|denied|always_fail|silent_exit), no_pkill.
+"""
+import json, os, re, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -8,8 +12,8 @@ sys.path.insert(0, str(ROOT))
 STATE = Path(os.environ.get("FAKE_ADB_STATE", "/tmp/fake-adb"))
 STATE.mkdir(parents=True, exist_ok=True)
 SF = STATE / "state.json"
-SERIAL = "R5CT1234ABC"
-PNG = None
+SERIAL = "a356d0bb"
+SD = STATE / "sdcard"
 
 
 def load():
@@ -27,6 +31,73 @@ def out(t=""):
     sys.stdout.flush()
 
 
+def err(t):
+    sys.stderr.write(t + "\n")
+    sys.stderr.flush()
+
+
+def rpath(remote):
+    """Caminho remoto -> ficheiro local no estado (um ficheiro por caminho completo)."""
+    SD.mkdir(exist_ok=True)
+    return SD / remote.strip("/").replace("/", "__")
+
+
+def dumpsys_package(pkg, inst):
+    return (
+        "Activity Resolver Table:\n  Non-Data Actions:\n      android.intent.action.MAIN:\n"
+        "        abc123 %(p)s/.MainActivity filter def456\n"
+        "Packages:\n  Package [%(p)s] (abc123):\n    userId=10234\n    codePath=/data/app/~~x/%(p)s-y==\n"
+        "    primaryCpuAbi=arm64-v8a\n    versionCode=%(c)d minSdk=24 targetSdk=35\n    versionName=%(n)s\n"
+        "    flags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA ]\n"
+        "    firstInstallTime=2026-12-02 11:13:16\n    lastUpdateTime=2026-12-02 11:20:00\n"
+        "    installerPackageName=null\n"
+        "    requested permissions:\n      android.permission.INTERNET\n      android.permission.CAMERA\n"
+        "      android.permission.POST_NOTIFICATIONS\n"
+        "    install permissions:\n      android.permission.INTERNET: granted=true\n"
+        "    User 0: ceDataInode=1 installed=true hidden=false suspended=false\n"
+        "      runtime permissions:\n"
+        "        android.permission.CAMERA: granted=%(cam)s, flags=[ USER_SENSITIVE_WHEN_GRANTED]\n"
+        "        android.permission.POST_NOTIFICATIONS: granted=true, flags=[ ]\n"
+        % {"p": pkg, "c": inst["code"], "n": inst["name"], "cam": "true" if inst.get("cam") else "false"}
+    )
+
+
+def screenrecord(s, sh):
+    mode = s.get("rec_mode", "ok")
+    remote = sh[-1]
+    args = sh[1:-1]
+    has_size = "--size" in args
+    if mode == "silent_exit":
+        sys.exit(0)
+    if mode == "always_fail":
+        out("Display is 1080x2400 @ 60.00fps (orientation=0), layerStack=0")
+        out("Configuring recorder for 1080x2400 video/avc at 20.00Mbps")
+        out("ERROR: unable to configure codec (err=-38)")
+        sys.exit(1)
+    if mode == "needs_size" and not has_size:
+        out("Display is 1080x2400 @ 60.00fps (orientation=0), layerStack=0")
+        out("Configuring recorder for 1080x2400 video/avc at 6.00Mbps")
+        out("Encoder failed (err=-38)")
+        sys.exit(1)
+    if mode == "denied" and not remote.startswith("/data/local/tmp"):
+        out("ERROR: could not open '%s' for write, Permission denied" % remote)
+        sys.exit(1)
+    f = rpath(remote)
+    f.write_bytes(b"")
+    stop = STATE / "stop_rec"
+    stop.unlink(missing_ok=True)
+    (STATE / "rec_active").write_text("1")
+    t0 = time.time()
+    limit = float(os.environ.get("FAKE_REC_LIMIT", "180"))
+    while not stop.exists() and time.time() - t0 < limit:
+        time.sleep(0.1)
+    f.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"0" * 4096)
+    (STATE / "rec_active").unlink(missing_ok=True)
+    if not stop.exists():
+        out("Time limit reached")
+    return 0
+
+
 def main(argv):
     s = load()
     args = list(argv)
@@ -38,61 +109,83 @@ def main(argv):
         return 1
     cmd = args[0]
     mode = s.get("mode", "device")
-    if cmd in ("devices",):
+    if cmd == "devices":
         out("List of devices attached")
         if mode == "device":
             out("%s            device usb:1-1 product:CPH2669EEA model:CPH2669 device:OP5A1BL1 transport_id:1" % SERIAL)
+            if s.get("second"):
+                out("192.168.1.50:5555     device product:sdk model:Pixel_7 device:panther transport_id:2")
         elif mode == "unauthorized":
             out("%s            unauthorized usb:1-1 transport_id:1" % SERIAL)
         return 0
     if cmd in ("start-server", "kill-server"):
         return 0
+    if cmd == "pair":
+        if args[2] == "123456":
+            out("Successfully paired to %s [guid=adb-a356d0bb-xyz]" % args[1])
+        else:
+            out("Failed: Wrong password or password and server do not match")
+        return 0
+    if cmd == "connect":
+        if args[1].startswith("192.168."):
+            out("connected to %s" % args[1])
+        else:
+            out("failed to connect to '%s': Connection refused" % args[1])
+        return 0
+    if cmd == "disconnect":
+        out("disconnected everything")
+        return 0
     if mode != "device":
-        sys.stderr.write("adb: device unauthorized.\n" if mode == "unauthorized" else "adb: no devices/emulators found\n")
+        err("adb: device unauthorized." if mode == "unauthorized" else "adb: no devices/emulators found")
         return 1
-    if serial_given and serial_given != SERIAL:
-        sys.stderr.write("adb: device '%s' not found\n" % serial_given)
+    if serial_given and serial_given not in (SERIAL, "192.168.1.50:5555"):
+        err("adb: device '%s' not found" % serial_given)
         return 1
-    if cmd == "install":
+    if cmd in ("install", "install-multiple"):
         from apkit.axml import read_apk
         flags = [a for a in args[1:] if a.startswith("-")]
-        apk = [a for a in args[1:] if not a.startswith("-")][-1]
+        files = [a for a in args[1:] if not a.startswith("-")]
         try:
-            info = read_apk(apk)
+            info = read_apk(files[0])
         except Exception:
             out("Failure [INSTALL_PARSE_FAILED_NOT_APK: bad]")
             return 1
         inst = s["installed"].get(info.package)
-        if os.environ.get("FAKE_RESTRICTED") or s.get("restricted"):
-            out("adb: failed to install %s: Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled by user]" % apk)
+        if s.get("restricted"):
+            out("adb: failed to install %s: Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled by user]" % files[0])
             return 1
         if inst and s.get("incompatible", {}).get(info.package):
-            out("adb: failed to install %s: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package signatures do not match]" % apk)
+            out("adb: failed to install %s: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package signatures do not match]" % files[0])
             return 1
         if inst and info.version_code < inst["code"] and "-d" not in flags:
-            out("adb: failed to install %s: Failure [INSTALL_FAILED_VERSION_DOWNGRADE]" % apk)
+            out("adb: failed to install %s: Failure [INSTALL_FAILED_VERSION_DOWNGRADE]" % files[0])
             return 1
-        time.sleep(0.5)
-        s["installed"][info.package] = {"name": info.version_name, "code": info.version_code}
+        time.sleep(0.3)
+        s["installed"][info.package] = {"name": info.version_name, "code": info.version_code, "splits": len(files)}
         save(s)
         out("Performing Streamed Install\nSuccess")
         return 0
     if cmd == "uninstall":
-        pkg = args[1]
+        pkg = args[-1]
         if pkg in s["installed"]:
             del s["installed"][pkg]
-            s.get("incompatible", {}).pop(pkg, None)
             save(s)
             out("Success")
         else:
             out("Failure [DELETE_FAILED_INTERNAL_ERROR]")
         return 0
+    if cmd == "push":
+        Path(STATE / "pushed.txt").open("a").write(args[2] + "\n")
+        out("1 file pushed.")
+        return 0
     if cmd == "pull":
         src, dst = args[1], args[2]
-        f = STATE / "sdcard" / Path(src).name
+        f = rpath(src)
         if not f.exists():
-            sys.stderr.write("adb: error: failed to stat remote object '%s'\n" % src)
+            err("adb: error: failed to stat remote object '%s': No such file or directory" % src)
             return 1
+        if os.path.exists(dst) and os.path.isdir(dst):
+            dst = os.path.join(dst, Path(src).name)
         Path(dst).write_bytes(f.read_bytes())
         out("%s: 1 file pulled." % src)
         return 0
@@ -111,23 +204,41 @@ def main(argv):
                 return 0
             time.sleep(0.2)
     if cmd != "shell":
-        sys.stderr.write("fake adb: unsupported %s\n" % cmd)
+        err("fake adb: unsupported %s" % cmd)
         return 1
     sh = args[1:]
     line = " ".join(sh)
     if sh[0] == "getprop":
-        props = {"ro.product.marketname": "OPPO A40", "ro.product.model": "CPH2669",
-                 "ro.build.version.release": "14", "ro.product.cpu.abi": "arm64-v8a"}
+        props = {"ro.product.marketname": "OPPO A40", "ro.product.model": "CPH2669", "ro.product.brand": "OPPO",
+                 "ro.build.version.release": "16", "ro.build.version.sdk": "36", "ro.product.cpu.abi": "arm64-v8a",
+                 "ro.product.cpu.abilist": "arm64-v8a,armeabi-v7a,armeabi", "ro.build.version.security_patch": "2026-10-05"}
         out(props.get(sh[1], ""))
+        return 0
+    if sh[0] == "wm":
+        out("Physical size: 720x1612" if sh[1] == "size" else "Physical density: 320")
+        return 0
+    if sh[0] == "dumpsys" and sh[1] == "battery":
+        out("Current Battery Service state:\n  AC powered: false\n  USB powered: true\n  Wireless powered: false\n"
+            "  status: 2\n  level: 78\n  scale: 100\n  temperature: 301")
+        return 0
+    if sh[0] == "df":
+        out("Filesystem     1K-blocks     Used Available Use% Mounted on\n/dev/block/dm-9 112000000 41000000  70000000  37% /data")
         return 0
     if sh[0] == "dumpsys" and sh[1] == "package":
         pkg = sh[2]
         inst = s["installed"].get(pkg)
-        if not inst:
-            out("Unable to find package: %s" % pkg)
-            return 0
-        out("Packages:\n  Package [%s] (abc123):\n    userId=10234\n    versionCode=%d minSdk=24 targetSdk=35\n"
-            "    versionName=%s\n    User 0: ceDataInode=1 installed=true hidden=false" % (pkg, inst["code"], inst["name"]))
+        out(dumpsys_package(pkg, inst) if inst else "Unable to find package: %s" % pkg)
+        return 0
+    if sh[0] == "pm" and sh[1] == "path":
+        if sh[2] in s["installed"]:
+            out("package:/data/app/~~x/%s-y==/base.apk" % sh[2])
+            if s["installed"][sh[2]].get("splits", 1) > 1:
+                out("package:/data/app/~~x/%s-y==/split_config.arm64_v8a.apk" % sh[2])
+            for rp in re.findall(r"package:(\S+)", ""):
+                pass
+            for n in ("base.apk", "split_config.arm64_v8a.apk"):
+                f = rpath("/data/app/~~x/%s-y==/%s" % (sh[2], n))
+                f.write_bytes(b"PK\x03\x04fake apk " + sh[2].encode())
         return 0
     if sh[0] == "ps":
         out("  PID NAME")
@@ -143,7 +254,7 @@ def main(argv):
         pid = 20000 + (int(time.time()) % 5000)
         s["running"][pkg] = pid
         save(s)
-        out("Events injected: 1\n## Network stats: elapsed time=15ms (0ms mobile, 0ms wifi, 15ms not connected)")
+        out("Events injected: 1\n## Network stats: elapsed time=15ms")
         if s.get("crash_on_launch", {}).get(pkg):
             ts = time.strftime("%m-%d %H:%M:%S") + ".123"
             lines = [
@@ -153,7 +264,8 @@ def main(argv):
                 "%s %5d %5d E AndroidRuntime: \tat %s.MainActivity.onCreate(MainActivity.kt:42)" % (ts, pid, pid, pkg),
                 "%s %5d %5d E AndroidRuntime: \tat android.app.Activity.performCreate(Activity.java:8051)" % (ts, pid, pid),
                 "%s %5d %5d E OtherApp: this error belongs to someone else" % (ts, 777, 777),
-                "%s %5d %5d I SomeTag: info line is ignored" % (ts, pid, pid),
+                "%s %5d %5d I SomeTag: info line of the app" % (ts, pid, pid),
+                "%s %5d %5d W Flutter: slow frame" % (ts, pid, pid),
                 "%s %5d %5d E Flutter: Unhandled network error (SocketException)" % (ts, pid, pid),
             ]
             with open(STATE / "logcat.txt", "a") as fh:
@@ -163,40 +275,97 @@ def main(argv):
         s["running"].pop(sh[2], None)
         save(s)
         return 0
+    if sh[0] == "am" and sh[1] == "start":
+        Path(STATE / "am_start.txt").open("a").write(" ".join(sh[2:]) + "\n")
+        if "bad.Activity" in line:
+            out("Error type 3\nError: Activity class {x/bad.Activity} does not exist.")
+        else:
+            out("Starting: Intent { %s }" % " ".join(sh[2:]))
+        return 0
     if sh[0] == "pm" and sh[1] == "clear":
-        out("Success" if sh[2] in s["installed"] else "Failed")
+        pkg = sh[-1]
+        if "--cache-only" in sh and s.get("no_cache_only"):
+            out("Error: unknown option --cache-only")
+            return 1
+        out("Success" if pkg in s["installed"] else "Failed")
+        return 0
+    if sh[0] == "pm" and sh[1] == "uninstall":
+        pkg = sh[-1]
+        if pkg in s["installed"]:
+            s["installed"][pkg]["kept"] = True
+            s["kept"] = s.get("kept", []) + [pkg]
+            del s["installed"][pkg]
+            save(s)
+            out("Success")
+        else:
+            out("Failure [DELETE_FAILED_INTERNAL_ERROR]")
+        return 0
+    if sh[0] == "pm" and sh[1] in ("grant", "revoke"):
+        pkg, perm = sh[2], sh[3]
+        inst = s["installed"].get(pkg)
+        if not inst or perm != "android.permission.CAMERA":
+            out("Exception occurred while executing 'grant': java.lang.SecurityException: Package %s has not requested permission %s" % (pkg, perm))
+            return 1
+        inst["cam"] = sh[1] == "grant"
+        save(s)
+        return 0
+    if sh[0] == "cmd":
+        if sh[1] == "locale":
+            Path(STATE / "cmd.txt").open("a").write(line + "\n")
+            return 0
+        if sh[1] in ("connectivity", "uimode"):
+            Path(STATE / "cmd.txt").open("a").write(line + "\n")
+            if s.get("no_pkg_net") and "set-package-networking-enabled" in line:
+                out("Exception: Unknown command set-package-networking-enabled")
+                return 1
+            return 0
+    if sh[0] in ("settings", "svc"):
+        Path(STATE / "cmd.txt").open("a").write(line + "\n")
         return 0
     if sh[0] == "screencap":
         from PIL import Image, ImageDraw
-        d = STATE / "sdcard"
-        d.mkdir(exist_ok=True)
         im = Image.new("RGB", (540, 1170), (20, 90, 100))
         dr = ImageDraw.Draw(im)
         dr.rectangle([40, 120, 500, 300], fill=(250, 204, 21))
         dr.text((60, 200), "fake screenshot " + time.strftime("%H:%M:%S"), fill=(0, 0, 0))
-        im.save(d / Path(sh[-1]).name)
+        f = rpath(sh[-1])
+        im.save(f, format="PNG")
         return 0
     if sh[0] == "screenrecord":
-        d = STATE / "sdcard"
-        d.mkdir(exist_ok=True)
-        stop = STATE / "stop_rec"
-        stop.unlink(missing_ok=True)
-        t0 = time.time()
-        while not stop.exists() and time.time() - t0 < 180:
-            time.sleep(0.1)
-        (d / Path(sh[-1]).name).write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"0" * 2048)
-        return 0
+        return screenrecord(s, sh)
     if sh[0] == "pkill":
+        if s.get("no_pkill"):
+            err("pkill: not found")
+            return 127
+        (STATE / "stop_rec").write_text("1")
+        return 0
+    if sh[0] == "killall":
         (STATE / "stop_rec").write_text("1")
         return 0
     if sh[0] == "rm":
-        f = STATE / "sdcard" / Path(sh[-1]).name
-        f.unlink(missing_ok=True)
+        rpath(sh[-1]).unlink(missing_ok=True)
+        return 0
+    # comandos numa só string
+    m = re.match(r"stat -c %s '([^']+)'", line)
+    if m:
+        f = rpath(m.group(1))
+        if f.exists():
+            out(str(f.stat().st_size))
+        return 0
+    m = re.match(r"ls '([^']+)'", line)
+    if m:
+        f = rpath(m.group(1))
+        out(m.group(1) if f.exists() else "ls: %s: No such file or directory" % m.group(1))
+        return 0
+    if line.startswith("mkdir -p"):
         return 0
     if line.startswith("kill -2"):
         (STATE / "stop_rec").write_text("1")
         return 0
-    sys.stderr.write("fake adb: unsupported shell %s\n" % line)
+    if line.startswith("run-as"):
+        out("rc=0")
+        return 0
+    err("fake adb: unsupported shell %s" % line)
     return 1
 
 
