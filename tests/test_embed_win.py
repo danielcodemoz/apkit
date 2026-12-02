@@ -63,9 +63,10 @@ needs_win = pytest.mark.skipif(not embed.IS_WIN or _sdl_dll() is None, reason="p
 
 
 class Dummy:
-    def __init__(self, title, w=360, h=800):
+    def __init__(self, title, w=360, h=800, mode=""):
         self.title = title
-        self.p = subprocess.Popen([sys.executable, str(ROOT / "tests" / "fake" / "sdl_window.py"), str(_sdl_dll()), title, str(w), str(h)],
+        self.p = subprocess.Popen([sys.executable, str(ROOT / "tests" / "fake" / "sdl_window.py"), str(_sdl_dll()), title, str(w), str(h)]
+                                  + ([mode] if mode else []),
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                   creationflags=0x08000000)
         self.lines: list[str] = []
@@ -129,8 +130,10 @@ def test_sdl3_window_is_embedded_resized_follows_rotation_and_gets_mouse():
         d.wait_for("READY")
         sess = mirror.MirrorSession("x", None, host, {}, mode="embedded", title=title)
         sess.proc, sess.cmd, sess.state, sess.t0 = d.p, ["--window-borderless"], "starting", time.time()
+        sess.chain = mirror.embed_chain("setparent")
         assert sess.win.ok
         assert _until(root, lambda: sess.poll() == "embedded", 15), (sess.state, d.lines, sess.win.top_windows())
+        assert sess.method == "setparent", sess.diagnostics()
         w32 = sess.win
         # pai, estilo e tamanho
         assert w32.parent_of(sess.hwnd) == host.winfo_id()
@@ -207,6 +210,114 @@ def test_window_not_found_times_out_to_fallback(monkeypatch):
         sess.t0 = time.time() - sess.EMBED_TIMEOUT - 1
         sess.poll()
         assert called == [False] and sess.fell_back and "não apareceu" in sess.fallback_reason
+    finally:
+        d.close()
+        root.destroy()
+
+
+def _session(root, host, d, pref):
+    sess = mirror.MirrorSession("x", None, host, {"mirror_embed_method": pref}, mode="embedded", title=d.title)
+    sess.proc, sess.cmd, sess.state, sess.t0 = d.p, ["--window-borderless"], "starting", time.time()
+    sess.chain = mirror.embed_chain(pref)
+    sess._launch = lambda embedded: setattr(sess, "relaunched", embedded)  # type: ignore[method-assign]
+    return sess
+
+
+def _host_screen_rect(host):
+    return host.winfo_rootx(), host.winfo_rooty(), host.winfo_width(), host.winfo_height()
+
+
+@needs_win
+@pytest.mark.parametrize("method", ["setparent", "setparent_root", "overlay"])
+def test_each_method_works_with_a_real_sdl3_window(method):
+    """Cada método, forçado, mete a janela SDL3 real sobre/dentro do frame do ecrã e segue-o."""
+    import tkinter as tk
+
+    root = tk.Tk()
+    root.geometry("700x900+60+60")
+    host = tk.Frame(root, bg="black", width=300, height=620)
+    host.place(x=40, y=40, width=300, height=620)
+    root.update()
+    d = Dummy("APKit-m-%s-%d" % (method, os.getpid()))
+    try:
+        d.wait_for("READY")
+        sess = _session(root, host, d, method)
+        assert _until(root, lambda: (sess.poll(), sess.state == "embedded")[1], 20), (sess.diagnostics(), d.lines)
+        assert sess.method == method, sess.diagnostics()
+        w = sess.win
+        print(sess.diagnostics())
+        st, ex = w.styles(sess.hwnd)
+        assert not st & (embed.WS_CAPTION | embed.WS_THICKFRAME)
+        sess.sync(True, force=True)
+        _pump(root, 0.3)
+        if method == "overlay":
+            assert not st & embed.WS_CHILD and w.owner_of(sess.hwnd) == w.root_of(host.winfo_id())
+            assert ex & embed.WS_EX_TOOLWINDOW
+            gx, gy, gw, gh = _host_screen_rect(host)
+            l, t, r, b = w.window_rect(sess.hwnd)
+            assert (l, t, r - l, b - t) == (gx, gy, gw, gh), ((l, t, r - l, b - t), (gx, gy, gw, gh))
+            # o APKit é movido: a janela segue
+            root.geometry("+200+120")
+            _until(root, lambda: _host_screen_rect(host)[:2] != (gx, gy), 3)
+            _pump(root, 0.2)
+            sess.sync(True)
+            nx, ny, nw, nh = _host_screen_rect(host)
+            l, t, r, b = w.window_rect(sess.hwnd)
+            assert (l, t) == (nx, ny) and (nx, ny) != (gx, gy)
+            # diálogo/outra página: esconde-se; volta a aparecer
+            sess.sync(False)
+            assert not w.is_visible(sess.hwnd)
+            sess.sync(True)
+            assert w.is_visible(sess.hwnd)
+            # minimizar o APKit esconde-o também (é a janela dona)
+            root.iconify()
+            _pump(root, 0.5)
+            assert not w.is_visible(sess.hwnd) or w.is_iconic(w.root_of(host.winfo_id()))
+            root.deiconify()
+            _pump(root, 0.3)
+            sess.sync(True)
+        elif method == "setparent":
+            assert st & embed.WS_CHILD and w.parent_of(sess.hwnd) == host.winfo_id()
+        else:
+            assert st & embed.WS_CHILD and w.parent_of(sess.hwnd) == w.root_of(host.winfo_id())
+            gx, gy, gw, gh = _host_screen_rect(host)
+            ox, oy = w.client_origin(sess.hwnd)
+            assert (ox, oy) == (gx, gy)
+        assert w.client_size(sess.hwnd) == (300, 620)
+        assert sess.fell_back is False
+        sess.stop()
+        assert _until(root, lambda: d.p.poll() is not None, 8) is not None
+    finally:
+        d.close()
+        root.destroy()
+
+
+@needs_win
+def test_sdl_that_resets_the_style_falls_through_to_overlay():
+    """Um SDL que tira o WS_CHILD (o que se suspeitou no portátil do Daniel): os dois SetParent são desfeitos e a
+    sobreposição assume, sem janela solta e sem aviso."""
+    import tkinter as tk
+
+    root = tk.Tk()
+    root.geometry("700x900+60+60")
+    host = tk.Frame(root, bg="black", width=300, height=620)
+    host.place(x=40, y=40, width=300, height=620)
+    root.update()
+    d = Dummy("APKit-reset-%d" % os.getpid(), mode="reset")
+    try:
+        d.wait_for("READY")
+        sess = _session(root, host, d, "auto")
+        assert _until(root, lambda: (sess.poll(), sess.state == "embedded")[1], 30), (sess.diagnostics(), d.lines)
+        print(sess.diagnostics())
+        assert sess.method == "overlay", sess.diagnostics()
+        failed = [a["method"] for a in sess.attempts if not a["ok"]]
+        assert failed[:2] == ["setparent", "setparent_root"], sess.diagnostics()
+        assert not getattr(sess, "relaunched", None) and not sess.fell_back
+        _pump(root, 1.0)
+        assert sess.poll() == "embedded" and sess.method == "overlay"  # e aguenta
+        gx, gy, gw, gh = _host_screen_rect(host)
+        l, t, r, b = sess.win.window_rect(sess.hwnd)
+        assert (l, t, r - l, b - t) == (gx, gy, gw, gh)
     finally:
         d.close()
         root.destroy()

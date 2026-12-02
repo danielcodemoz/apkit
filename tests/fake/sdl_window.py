@@ -33,6 +33,29 @@ if not win:
     print("ERR", sdl.SDL_GetError(), flush=True)
     sys.exit(3)
 ren = sdl.SDL_CreateRenderer(win, None)
+RESET = len(sys.argv) > 5 and sys.argv[5] == "reset"  # imita um SDL que repõe o estilo: tira o WS_CHILD logo que o vê
+
+
+def _style_guard():
+    u = ctypes.WinDLL("user32", use_last_error=True)
+    u.FindWindowW.restype = ctypes.c_void_p
+    u.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    u.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    u.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+    u.SetParent.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    while True:
+        time.sleep(0.1)
+        h = u.FindWindowW(None, title)
+        if not h:
+            continue
+        st = u.GetWindowLongPtrW(h, -16) & 0xFFFFFFFF
+        if st & 0x40000000:
+            u.SetWindowLongPtrW(h, -16, (st & ~0x40000000) | 0x80000000)
+            u.SetParent(h, None)
+
+
+if RESET:
+    threading.Thread(target=_style_guard, daemon=True).start()
 cmds: list = []
 
 
