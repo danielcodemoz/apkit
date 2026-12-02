@@ -23,7 +23,8 @@ from .widgets import F, PopupMenu, btn, label, tip
 log = logging.getLogger("apkit")
 MIRROR_W_MAX = 372  # modo janela (a coluna só tem botões)
 MIRROR_W_MIN = 262
-EMB_W_MIN = 320     # modo incorporado: a coluna cresce até caber o telemóvel na altura toda
+EMB_W_MIN = 320   # modo incorporado: a coluna cresce até caber o telemóvel na altura toda
+EMB_LEFT_MIN = 610   # px lógicos que a parte esquerda precisa para não cortar texto (medido com a matriz de layout)
 EMB_TB_W = 96       # tira vertical de botões (2 colunas) ao lado do telemóvel
 EMB_PCT_MAX = 0.55  # no máximo, 55 % da janela (arrastando o divisor)
 EMB_AUTO_MAX = 0.45
@@ -266,11 +267,12 @@ class MirrorMixin:
         lw = max(self.logical_width(), 1)
         if not self.embedded_mode():
             return max(MIRROR_W_MIN, min(MIRROR_W_MAX, int(lw * 0.30)))
-        hi = max(EMB_W_MIN, min(int(lw * EMB_PCT_MAX), lw - 520))
+        hi = max(MIRROR_W_MIN, min(int(lw * EMB_PCT_MAX), lw - EMB_LEFT_MIN))  # a coluna esquerda nunca fica sem espaço
+        lo = min(EMB_W_MIN, hi)
         pct = int(getattr(self.cfg, "mirror_col_pct", 0) or 0)
         if pct:
-            return max(EMB_W_MIN, min(int(lw * pct / 100), hi))
-        return max(EMB_W_MIN, min(self.auto_col_w(), int(lw * EMB_AUTO_MAX), hi))
+            return max(lo, min(int(lw * pct / 100), hi))
+        return max(lo, min(self.auto_col_w(), int(lw * EMB_AUTO_MAX), hi))
 
     def auto_col_w(self) -> int:
         """Largura que cabe ao telemóvel quando preenche a altura disponível da coluna."""

@@ -439,7 +439,8 @@ def test_column_width_rules():
     assert _fake_app(1920)() == 520                    # automático: o que o telemóvel precisa
     assert _fake_app(1280, auto=900)() == int(1280 * 0.45)   # nunca mais de 45 % por omissão
     assert _fake_app(1366, pct=50)() == int(1366 * 0.5)      # escolha do utilizador (divisor)
-    assert _fake_app(1000, pct=65)() <= 1000 - 520           # a lista da esquerda mantém espaço
-    assert _fake_app(700, pct=25)() >= 320                   # mínimo
+    assert _fake_app(1000, pct=65)() <= 1000 - 610           # a lista da esquerda mantém espaço
+    assert _fake_app(1920, pct=25)() >= 320                  # mínimo
+    assert _fake_app(880)() == 270                           # janela mínima: a esquerda fica com ≥ 610
     assert 262 <= _fake_app(1920, embedded=False)() <= 372   # modo janela: como antes
 
