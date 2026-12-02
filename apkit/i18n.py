@@ -344,6 +344,11 @@ for _l, _items in _HE.items():
 for _k, (_pt, _en) in _N.items():
     S.setdefault(_k, {"pt": _pt, "en": _en})
 
+from .i18n3 import N3 as _N3  # noqa: E402
+
+for _k, (_pt, _en) in _N3.items():
+    S[_k] = {"pt": _pt, "en": _en}
+
 
 def set_lang(lang: str) -> None:
     global _lang

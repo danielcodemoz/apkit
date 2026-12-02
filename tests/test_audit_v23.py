@@ -38,10 +38,13 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setenv("APKIT_EMBED_CAPTURE", "1")  # ecrã incorporado por captura (sem Win32), como método de recurso
     (tmp_path / "state").mkdir()
     (tmp_path / "state" / "state.json").write_text(json.dumps(
-        {"mode": "device", "installed": {"com.meupredio.app": {"name": "1.0", "code": 1}}, "running": {}, "logs": []}))
+        {"mode": "device", "installed": {"com.example.alpha": {"name": "1.0", "code": 1}}, "running": {}, "logs": []}))
     from apkit import tools, ui
 
     tools._cache.clear()
+    from ui_helpers import seed_sample_apps
+
+    seed_sample_apps(tmp_path)
     a = ui.App()
     a.cfg.mirror_auto_open = False
     assert wait_until(a, lambda: a.device_ready and a._splash is None, 40)
@@ -116,7 +119,7 @@ def test_terminal_and_macro_run_without_blocking_ui(app):
     assert wait_until(app, lambda: "$ getprop ro.build.version.release" in app.term_out.get("1.0", "end") and
                       len(app.term_out.get("1.0", "end").strip().splitlines()) >= 3, 15)
     from apkit import macros
-    steps, errs = macros.parse_macro("key home\nwait 0.1\ntap 100 200\nswipe 10 10 20 20 100\ntext ola\nlaunch com.meupredio.app\n")
+    steps, errs = macros.parse_macro("key home\nwait 0.1\ntap 100 200\nswipe 10 10 20 20 100\ntext ola\nlaunch com.example.alpha\n")
     assert not errs
     import threading
     res = []

@@ -45,7 +45,7 @@ def test_config_dedupes_packages_and_validates_mirror_size(env):
 
 
 @pytest.mark.parametrize("raw,want", [
-    ("CON", "_CON"), ("nul.txt", "_nul.txt"), ("com1", "_com1"), ("Meu Prédio", "Meu Prédio"),
+    ("CON", "_CON"), ("nul.txt", "_nul.txt"), ("com1", "_com1"), ("App Alfa", "App Alfa"),
     ("a:b?c", "a_b_c"), ("fim. ", "fim"), ("", "Dispositivo"), ("x" * 300, "x" * 100),
 ])
 def test_safe_dirname_windows_rules(raw, want):

@@ -112,11 +112,6 @@ def write_text(dest: Path, text: str) -> Path:
     return dest
 
 
-def apk_teste() -> Path:
-    """Pasta onde Daniel guarda APKs de teste (só leitura; usada como pasta inicial)."""
-    return home() / "APK-teste"
-
-
 def checklists() -> Path:
     p = appdata() / "checklists"
     p.mkdir(parents=True, exist_ok=True)

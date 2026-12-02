@@ -17,6 +17,8 @@ from . import theme as th
 from .adbclient import Adb
 from .i18n import T, get_lang, set_lang
 from .parsers import Device
+from .lagmeter import LagMeter
+from .ui_guide import GuideMixin
 from .ui_apps import AppsMixin
 from .ui_device import DeviceMixin
 from .ui_errors import ErrorsMixin
@@ -88,10 +90,11 @@ def _install_draw_memo():
 _install_draw_memo()
 
 
-class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, SettingsMixin, _Root):
+class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMixin, SettingsMixin, _Root):
     def __init__(self):
         super().__init__()
         self.withdraw()
+        icons.refresh()  # imagens de um Tk anterior (testes/reinício na mesma sessão) deixam de existir: repintar do zero
         self.cfg = cfgmod.load_config()
         set_lang(self.cfg.lang)
         paths.set_storage_root(self.cfg.storage_dir)
@@ -119,6 +122,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.pkg_info: dict = {}
         self.apk_info: dict = {}
         self.busy: dict[str, str] = {}
+        self.lag = LagMeter()
         self._versions_due = 0.0
         self._live_due = 0.0
         self._pids_due = 0.0
@@ -140,6 +144,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.init_errors()
         self.init_files()
         self.init_mirror()
+        self.guide_init()
 
         sp = splashmod.Splash(self, T("splash.tagline"), "v" + __version__)
         self._splash = sp
@@ -294,10 +299,11 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             from PIL import ImageTk
 
             ico = icon.save_ico(paths.appdata() / "apkit.ico")
-            self._icon_ph = ImageTk.PhotoImage(icon.make_icon(64))
-            self.iconphoto(True, self._icon_ph)
+            # vários tamanhos: o Tk/Windows escolhe o mais próximo para a barra de tarefas, Alt+Tab e a barra de título
+            self._icon_phs = [ImageTk.PhotoImage(icon.make_icon(s)) for s in (16, 24, 32, 48, 64, 128, 256)]
+            self.iconphoto(True, *self._icon_phs)
             if os.name == "nt":
-                self.after(250, lambda: self.iconbitmap(str(ico)))
+                self.after(250, lambda: self.iconbitmap(default=str(ico)))
         except Exception:
             log.exception("icon")
 
@@ -420,8 +426,8 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         if self._stop.is_set() or not self._prebuild:
             return
         idle = time.time() - getattr(self, "_last_input", 0.0)
-        if idle < 1.0:
-            self.after(400, self._idle_prebuild)
+        if idle < 1.0 or self.msession is not None:  # com o ecrã do telemóvel aberto não se constrói nada em segundo plano (engasga o vídeo)
+            self.after(400 if self.msession is None else 2000, self._idle_prebuild)
             return
         try:
             self.ensure_page(self._prebuild.pop(0))
@@ -699,7 +705,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         now = time.time()
         page = self.page
         if ready and page == "device" and now >= self._live_due:  # gráficos só com o separador visível
-            self._live_due = now + self.LIVE_SEC
+            self._live_due = now + (self.LIVE_SEC * 2 if self.msession is not None else self.LIVE_SEC)
             live = self.adb.live_status()
             mem = self.adb.meminfo()
         versions = None
@@ -811,6 +817,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         # enquanto o diálogo estivesse aberto (ex.: o interruptor de permissões nunca recebia o resultado).
         if not self._stop.is_set():
             self.after(100, self._pump)
+        self.lag.sample(self.msession is not None, self.page)
         try:
             for _ in range(60):
                 fn = self._ui_q.get_nowait()
@@ -829,6 +836,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         try:
             self.mirror_tick()
             self.record_tick()
+            self.guide_tick()
         except Exception:
             log.exception("tick")
         if not self._stop.is_set():
@@ -885,6 +893,7 @@ def main():
     log.info("APKit %s a arrancar", __version__)
     from . import embed
 
+    icon.set_app_id()  # antes de qualquer janela: a barra de tarefas mostra o ícone do APKit, não o do Python
     embed.enable_mixed_dpi_hosting()  # antes de criar a janela: deixa-a hospedar o scrcpy (outro processo) com SetParent
     app = App()
     app.mainloop()

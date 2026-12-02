@@ -8,13 +8,12 @@ def test_config_defaults_and_roundtrip(tmp_path, monkeypatch):
     monkeypatch.setenv("APKIT_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("APKIT_APPDATA", str(tmp_path / "appdata"))
     c = config.load_config()
-    assert [a.package for a in c.apps] == ["com.meupredio.app", "com.cleandays.cleandays", "com.statusgo.app.debug"]
-    assert c.apps[0].apk.endswith("MeuPredio.apk") and "APK-teste" in c.apps[0].apk
+    assert c.apps == []  # o primeiro arranque começa vazio: nenhum app, caminho ou nome vem com o programa
     c.lang = "en"
     c.apps.append(config.AppEntry("X", "com.x.y", ""))
     config.save_config(c)
     c2 = config.load_config()
-    assert c2.lang == "en" and c2.find("com.x.y") is not None and len(c2.apps) == 4
+    assert c2.lang == "en" and c2.find("com.x.y") is not None and len(c2.apps) == 1
 
 
 def test_config_corrupt_file_falls_back(tmp_path, monkeypatch):
@@ -89,6 +88,7 @@ def test_settings_roundtrip_and_validation(tmp_path, monkeypatch):
     assert c.theme == "dark" and c.window_state == "maximized" and c.right_click == "menu" and c.update_check is False
     c.theme, c.mirror_max_size, c.log_level = "sepia", 1280, "warn"
     c.set_accent("sepia", "rose")
+    c.apps.append(config.AppEntry('X', 'com.x.y', ''))
     c.apps[0].fav = True
     config.save_config(c)
     c2 = config.load_config()

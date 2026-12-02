@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.2.5] - 2026-12-02
+
+Resposta ao teste da v0.2.4 no OPPO A40 real: o ecrã aparece e o painel funciona; faltava fluidez, ecrã inteiro com vídeo
+e uma ligação sem fios simples. **Nenhuma função foi removida ou escondida.**
+
+### 1. Fluidez
+- **Perfis do ecrã** em Definições › Ecrã do telemóvel: **Rápido** (720 px, 4 Mbps), **Equilibrado** (1024 px, 8 Mbps, o novo
+  padrão) e **Qualidade** (resolução original, 16 Mbps), todos a 60 fps, H.264, sem áudio extra, buffer de vídeo mínimo
+  (`--video-buffer=0`) e sem movimento do rato por cima (`--no-mouse-hover`). Mudar fps, débito ou resolução à mão passa a
+  «Personalizado»; fica tudo guardado.
+- Menos trabalho do APKit enquanto o ecrã está aberto: o seguimento da janela do scrcpy corre a ≤ 3 vezes por segundo,
+  o layout é limitado, o pré-carregamento das páginas espera, e os temporizadores de dados abrandam. Um medidor de
+  atrasos da interface escreve em `incorporacao.txt` («fluidez: …») para vermos se o APKit trava o vídeo.
+
+### 2. Ecrã inteiro com vídeo
+- Já não se tapa o vídeo com uma janela opaca: o APKit reabre o scrcpy com o **ecrã inteiro nativo** (`--fullscreen`) no
+  monitor onde está, mantendo a proporção (barras pretas só nas laterais). Sai com **Esc** ou **F11** ou com o botão discreto
+  «Sair do ecrã inteiro» (canto superior direito); a coluna volta ao normal.
+
+### 3. Ligação sem fios, mais simples
+- **Assistente de 3 passos** (com o cabo ligado): activa o modo sem fios, descobre sozinho o IP do telemóvel, liga-se e
+  confirma. Não se escreve IP nem porta.
+- **Emparelhamento Android 11+** (código de 6 dígitos) com procura automática por mDNS; guarda o último telemóvel e tem o
+  botão **Reconectar sem fios**; avisa com clareza se o computador e o telemóvel estão em redes diferentes; **Desligar** o
+  modo sem fios (e voltar ao USB).
+
+### 4. Guia de primeira ligação
+- Janelas passo a passo (Seguinte / Voltar / Fechar, progresso) no mesmo estilo do APKit, em português: liga o cabo →
+  activar a depuração USB **por marca** (OPPO/Realme/OnePlus, Samsung, Xiaomi/Redmi, Tecno/Infinix, genérico) → «Permitir
+  neste computador» → preparação automática (ecrã sempre ligado, atalho para as Opções de programador) → sem fios (opcional) →
+  «Tudo pronto, já podes retirar o cabo».
+- Detecta o telemóvel por USB **mesmo com a depuração desligada** (Windows: PnP; outros: `lsusb`) e dá o passo certo
+  sozinho. «Não mostrar mais este guia»; reabre em Definições.
+
+### 5. Primeiro arranque limpo e privacidade
+- O APKit arranca **com a lista de apps vazia** e um ecrã de boas-vindas («Arrasta um APK para aqui»); sem apps, pastas ou
+  dispositivos de ninguém. Configuração e estado só em `%APPDATA%\APKit`; as saídas em `Downloads\APKit` (criada só quando
+  é preciso). O ZIP não traz nenhum `.apk`; a CI corre `tools/privacy_check.py` sobre o código e o ZIP.
+
+### 6. Ícone novo
+- Caixa amarela em formas grandes sobre quadrado verde-azulado, com contraste forte e sem detalhes finos; cada tamanho é
+  desenhado à parte (16 a 256 px, 10 tamanhos reais no `.ico`, 256 em PNG). Usado no `.exe`, na janela, no cabeçalho e no
+  atalho (Definições › Criar atalho). A barra de tarefas mostra o APKit e não o Python (AppUserModelID).
+
 ## [0.2.4] - 2026-12-02
 
 Resposta ao teste da v0.2.3 no OPPO A40 real (Windows, scrcpy 5.0.1): a incorporação funcionou, mas havia 4 problemas.

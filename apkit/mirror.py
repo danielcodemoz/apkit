@@ -10,7 +10,7 @@ import threading
 import time
 from collections import deque
 
-from . import embed, tools
+from . import embed, profiles, tools
 
 log = logging.getLogger("apkit")
 
@@ -54,7 +54,7 @@ def video_size_from_log(lines) -> tuple[int, int]:
 
 
 def build_scrcpy_cmd(scrcpy: str, serial: str, title: str, opts: dict, width: int = 0, height: int = 0,
-                     embedded: bool = False, version: str = "", pos: tuple[int, int] = (0, 0)) -> list[str]:
+                     embedded: bool = False, version: str = "", pos: tuple[int, int] = (0, 0), fullscreen: bool = False) -> list[str]:
     """Linha de comandos do scrcpy (função pura, testada). O modo normal (janela própria) usa só as
     opções já provadas na v0.1 (formas curtas, aceites por todas as versões do scrcpy)."""
     cmd = [scrcpy]
@@ -64,6 +64,9 @@ def build_scrcpy_cmd(scrcpy: str, serial: str, title: str, opts: dict, width: in
     if embedded:
         # sem moldura nem barra de título; o tamanho é imposto depois, quando o APKit põe a janela dentro da coluna
         cmd += ["--window-borderless", "--window-x", str(int(pos[0])), "--window-y", str(int(pos[1]))]
+    if fullscreen:
+        # ecrã inteiro NATIVO do scrcpy, no monitor do APKit (a janela nasce nesse monitor e o SDL põe-na em ecrã inteiro)
+        cmd += ["-f", "--window-x", str(int(pos[0])), "--window-y", str(int(pos[1]))]
     ms = int(opts.get("mirror_max_size") or 0)
     if ms > 0:
         cmd += ["-m", str(ms)]
@@ -78,8 +81,11 @@ def build_scrcpy_cmd(scrcpy: str, serial: str, title: str, opts: dict, width: in
         cmd += ["-t"]
     if not opts.get("mirror_audio", False) and _major(version) >= 2:
         cmd += ["--no-audio"]
+    cmd += profiles.scrcpy_video_args(opts, _major(version))  # fps, codec h264, sem buffer, sem «hover»
     if embedded and opts.get("right_click", "menu") == "menu" and _major(version) >= 3:
         cmd += ["--mouse-bind=-hsn"]  # o botão direito fica livre para o menu do APKit
+    if fullscreen and _major(version) >= 2:
+        cmd += ["--shortcut-mod=lsuper"]  # Alt+F não deve tirar o scrcpy do ecrã inteiro (a saída é do APKit: Esc/F11)
     if embedded and _major(version) >= 2:
         # Alt+F (ecrã inteiro) numa janela filha tiraria o scrcpy da coluna; os atalhos passam para a tecla Windows
         cmd += ["--shortcut-mod=lsuper"]
@@ -103,6 +109,7 @@ class MirrorSession:
     WINDOW_OK_AFTER = 1.5
     REATTACH_TIMEOUT = 4.0
     READY_MAX = 3.0  # a janela só é incorporada depois de o scrcpy desenhar o 1.º vídeo (no máximo, tanto tempo)
+    WATCH_EVERY = 0.3  # intervalo entre vigilâncias da janela incorporada
     SETTLE = 0.35  # e de a janela estar estável este tempo (reparent a meio da criação do SDL fazia o scrcpy sair)
 
     def __init__(self, serial: str, adb_path: str | None, host, opts: dict, mode: str = "window",
@@ -144,6 +151,7 @@ class MirrorSession:
         self.version = ""
         self._win_seen = 0.0  # quando a janela do scrcpy foi vista pela 1.ª vez
         self._gate_logged = False
+        self._watch_t = 0.0
         self.user_stopped = False  # fechada pelo utilizador (nunca é um erro)
         self.exit_after = 0.0  # segundos entre o arranque e a saída do processo
 
@@ -159,8 +167,11 @@ class MirrorSession:
             self.host.update_idletasks()
             x, y, w, h = self._host_geom()  # já nasce no sítio da coluna (sem piscar no canto do ecrã)
             pos = (x, y)
+        fs = bool(self.opts.get("fullscreen")) and not embedded
+        if fs:
+            pos = (int(self.opts.get("fs_x", 0)), int(self.opts.get("fs_y", 0)))
         self.cmd = build_scrcpy_cmd(scr, self.serial, self.title if embedded else self.friendly_title, self.opts, w, h,
-                                    embedded, self.version, pos)
+                                    embedded, self.version, pos, fullscreen=fs)
         env = {"ADB": self.adb_path} if self.adb_path else None
         self._open_log()
         self._log("%s scrcpy %s modo=%s\n$ %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), self.version or "?",
@@ -419,7 +430,10 @@ class MirrorSession:
                     self.chain = ["capture"]  # sem janela para incorporar: resta a captura de imagens
                     self._next_method()
         elif self.state == "embedded":
-            self._watch_embedded()
+            now = time.monotonic()
+            if now - self._watch_t >= self.WATCH_EVERY:  # vigiar a janela 3 vezes por segundo chega (cada passo é uma chamada Win32)
+                self._watch_t = now
+                self._watch_embedded()
         return self.state
 
     def _watch_embedded(self) -> None:

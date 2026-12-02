@@ -20,11 +20,10 @@ sys.path.insert(0, str(root))
 tmp = Path(tempfile.mkdtemp(prefix="apkit-lay-"))
 os.environ.update(APKIT_APPDATA=str(tmp / "ad"), APKIT_HOME=str(tmp / "home"), APKIT_DOWNLOADS=str(tmp / "dl"),
                   FAKE_ADB_STATE=str(tmp / "st"), APKIT_ADB=str(root / "tests/fake/adb"), APKIT_SCRCPY=str(root / "tests/fake/scrcpy"))
-(tmp / "home" / "APK-teste").mkdir(parents=True)
-for n in ("MeuPredio", "CleanDays", "StatusGo"):
-    src = Path("/tmp/apkit-home/APK-teste") / (n + ".apk")
-    if src.exists():
-        shutil.copy(src, tmp / "home" / "APK-teste")
+sys.path.insert(0, str(root / "tests"))
+from ui_helpers import seed_sample_apps  # noqa: E402
+
+seed_sample_apps(tmp, apps=os.environ.get("QA_EMPTY") != "1")  # QA_EMPTY=1: primeiro arranque, lista vazia
 OUT.mkdir(parents=True, exist_ok=True)
 
 import customtkinter as ctk  # noqa: E402

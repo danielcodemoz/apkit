@@ -35,10 +35,13 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setenv("APKIT_SCRCPY", str(FAKE / "scrcpy"))
     (tmp_path / "state").mkdir()
     (tmp_path / "state" / "state.json").write_text(json.dumps(
-        {"mode": "device", "installed": {"com.meupredio.app": {"name": "1.0", "code": 1}}, "running": {}, "logs": []}))
+        {"mode": "device", "installed": {"com.example.alpha": {"name": "1.0", "code": 1}}, "running": {}, "logs": []}))
     from apkit import tools, ui
 
     tools._cache.clear()
+    from ui_helpers import seed_sample_apps
+
+    seed_sample_apps(tmp_path)
     a = ui.App()
     a.state_file = tmp_path / "state" / "state.json"
     assert wait_until(a, lambda: a.device_ready, 40)
@@ -76,7 +79,7 @@ def test_queue_keeps_running_while_a_modal_dialog_is_open(app):
 
 
 def test_reinstall_with_unreadable_apk_does_not_uninstall(app, monkeypatch):
-    bad = Path(app.cfg.apps[0].apk).parent / "MeuPredio.apk"
+    bad = Path(app.cfg.apps[0].apk).parent / "AppAlfa.apk"
     bad.parent.mkdir(parents=True, exist_ok=True)
     bad.write_bytes(b"isto nao e um apk")
     e = app.cfg.apps[0]
@@ -86,7 +89,7 @@ def test_reinstall_with_unreadable_apk_does_not_uninstall(app, monkeypatch):
     app.reinstall_app(e)
     assert wait_until(app, lambda: shown, 15), "devia mostrar o erro"
     st = json.loads(app.state_file.read_text())
-    assert "com.meupredio.app" in st["installed"] and not st.get("kept"), "a app não pode ter sido desinstalada"
+    assert "com.example.alpha" in st["installed"] and not st.get("kept"), "a app não pode ter sido desinstalada"
 
 
 def test_status_report_does_not_block_the_ui_thread(app, monkeypatch):
@@ -244,7 +247,7 @@ def test_app_actions_smoke_without_callback_errors(app, monkeypatch, caplog, tmp
 
 def test_crash_on_launch_shows_in_error_log_and_counts(app, monkeypatch, tmp_path):
     st = json.loads(app.state_file.read_text())
-    st["crash_on_launch"] = {"com.meupredio.app": True}
+    st["crash_on_launch"] = {"com.example.alpha": True}
     app.state_file.write_text(json.dumps(st))
     monkeypatch.setattr(app, "dialog", lambda *a, **k: "ok")
     e = app.cfg.apps[0]

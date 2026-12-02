@@ -114,9 +114,9 @@ def test_export_apk_goes_to_downloads_app_folder(adb, tmp_path):
 def test_screenshot_lazy_folder_and_location(adb, tmp_path):
     root = tmp_path / "Downloads" / "APKit"
     assert not root.exists()
-    shot = adb.screenshot("Meu Prédio")
+    shot = adb.screenshot("App Alfa")
     assert shot.exists() and shot.suffix == ".png"
-    assert shot.parent == root / "Meu Prédio" and shot.name.startswith("captura_")
+    assert shot.parent == root / "App Alfa" and shot.name.startswith("captura_")
 
 
 def test_wireless(adb):
@@ -129,12 +129,12 @@ def test_wireless(adb):
 
 def test_recording_ok_stops_cleanly_and_saves(adb, tmp_path):
     root = tmp_path / "Downloads" / "APKit"
-    rec = Recorder(adb, "StatusGo", wh=(720, 1612))
+    rec = Recorder(adb, "AppGama", wh=(720, 1612))
     rec.start()
     assert rec.running and not root.exists()
     time.sleep(0.6)
     files = rec.finish()
-    assert len(files) == 1 and files[0].parent == root / "StatusGo" and files[0].name.startswith("video_")
+    assert len(files) == 1 and files[0].parent == root / "AppGama" and files[0].name.startswith("video_")
     assert files[0].read_bytes()[4:8] == b"ftyp" and not rec.running
 
 

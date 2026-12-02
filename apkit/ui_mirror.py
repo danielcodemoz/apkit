@@ -48,7 +48,9 @@ class MirrorMixin:
         self.rec_busy = False
         self.last_video: Path | None = None
         self._thumb = None
-        self._fs_win = None
+        self._fs_job = None
+        self._fs_old = None
+        self._lay_t = 0.0
         self.touches_on = False
         self._rc_prev = False
         self._loop_job = None
@@ -529,7 +531,8 @@ class MirrorMixin:
                 delay = 40
             elif stt == "embedded":
                 # sobreposição / SetParent na janela principal: segue a coluna com 30 fps; capturas: 15 fps
-                delay = 33 if self.msession.method in ("overlay", "setparent_root") else (66 if self.msession.method == "capture" else 110)
+                # SetParent no frame: nada para seguir (o Windows move a janela com o frame) -> ciclo lento, só vigia e atende o rato
+                delay = 33 if self.msession.method in ("overlay", "setparent_root") else (66 if self.msession.method == "capture" else 120)
             else:
                 delay = 300
             self._loop_job = self.after(delay, self.mirror_loop)
@@ -557,6 +560,12 @@ class MirrorMixin:
         self.last_embed_diag = s.diagnostics()
         self.msession = None
         early = time.time() - s.t0 < 15
+        if self.fullscreen_active():  # terminou o scrcpy de ecrã inteiro (janela fechada / erro): volta ao ecrã normal
+            self.m_state, self.m_error = "idle", ""
+            self._fs_old = s
+            self._fs().session_ended(self.mirror_exit_is_failure(s.returncode, early, s.user_stopped))
+            self.render_mirror_state()
+            return
         if not self.mirror_exit_is_failure(s.returncode, early, s.user_stopped):
             self.m_state, self.m_error = "idle", ""
             self._mirror_retries = 0
@@ -608,9 +617,8 @@ class MirrorMixin:
             s = self.msession
             if not (s and s.hide_for_overlay()):
                 return True
-            fs = self._fs_win[0] if self._fs_win else None
             for w in self.winfo_children():
-                if isinstance(w, tk.Toplevel) and w is not fs and w.winfo_viewable() and not w.overrideredirect():
+                if isinstance(w, tk.Toplevel) and w.winfo_viewable() and not w.overrideredirect():
                     return False
         except tk.TclError:
             return False
@@ -693,10 +701,13 @@ class MirrorMixin:
     def _soon_layout(self):
         """Redimensionar a janela dispara muitos <Configure>: o ecrã do telemóvel recalcula-se uma só vez por ciclo."""
         if getattr(self, "_lay_job", None) is None:
-            self._lay_job = self.after_idle(self._do_layout)
+            # no máximo ~25 vezes por segundo (arrastar o divisor / redimensionar não deve fazer o scrcpy redesenhar a cada pixel)
+            wait = max(0, int((self._lay_t + 0.04 - time.monotonic()) * 1000))
+            self._lay_job = self.after(wait, self._do_layout) if wait > 4 else self.after_idle(self._do_layout)
 
     def _do_layout(self):
         self._lay_job = None
+        self._lay_t = time.monotonic()
         self.layout_mirror()
 
     def layout_mirror(self):
@@ -748,6 +759,8 @@ class MirrorMixin:
             head, detail, color = T("mir.embedded"), self.m_note, th.OK  # detalhe vazio: o ecrã ocupa o espaço
         else:
             head, detail = T("mir.closed"), T("mir.closed_d")
+        if self.fullscreen_active():
+            head, detail, color = T("mir.fs_on"), T("mir.fs_on_d"), th.OK
         self.m_status.configure(text=head, text_color=color)
         self.m_detail.configure(text=detail)
         if detail:  # ligado e incorporado: sem texto extra, o espaço é do telemóvel
@@ -840,13 +853,14 @@ class MirrorMixin:
         self.bg(lambda: self.adb.set_show_touches(self.touches_on), None)
         self.toast(T("msg.touches_on" if self.touches_on else "msg.touches_off"), "info", 2)
 
-    # ------------------------------------------------------------------ ecrã inteiro
+    # ------------------------------------------------------------------ ecrã inteiro (nativo do scrcpy)
     def _fs(self) -> FullscreenController:
         if getattr(self, "_fs_ctl", None) is None:
             self._fs_ctl = FullscreenController(
-                get_session=lambda: self.msession, get_column_host=lambda: self.host, monitor_rect=self._fs_monitor,
-                make_window=self._fs_make_window, destroy_window=self._fs_destroy_window, notify=self._fs_notify,
-                keys_down=self._fs_keys_down)
+                available=lambda: self.device_ready, stop_session=self._fs_stop_session, session_gone=self._fs_session_gone,
+                launch=self._fs_launch, restore=self._fs_restore, monitor_rect=self._fs_monitor, make_pill=self._fs_make_pill,
+                destroy_pill=self._fs_destroy_pill, notify=self._fs_notify, keys_down=self._fs_keys_down,
+                lift_pill=self._fs_lift_pill)
         return self._fs_ctl
 
     def fullscreen_active(self) -> bool:
@@ -855,101 +869,130 @@ class MirrorMixin:
 
     def _fs_monitor(self) -> tuple[int, int, int, int]:
         s = self.msession
+        win = s.win if s else embed.Win32()
         try:
-            root = s.win.root_of(self.host.winfo_id()) if s else 0
-            r = s.win.monitor_rect(root) if (s and root) else None
+            root = win.root_of(self.host.winfo_id()) if win.ok else 0
+            r = win.monitor_rect(root) if root else None
         except Exception:
             r = None
         if r and r[2] > 200 and r[3] > 200:
             return r
         self.update_idletasks()  # fora do Windows: o ecrã onde está a janela principal
-        x0, y0 = self.winfo_rootx(), self.winfo_rooty()
+        x0 = self.winfo_rootx()
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
         return (0 if x0 < sw else x0 - x0 % sw, 0, sw, sh)
 
-    def _fs_make_window(self, rect):
+    def _fs_stop_session(self):
+        s, self.msession = self.msession, None
+        self._fs_old = s
+        self._cancel_retry()
+        if s is not None:
+            s.stop()
+        if self.m_state in ("starting", "embedded", "window"):
+            self.m_state = "idle"
+
+    def _fs_session_gone(self) -> bool:
+        s = getattr(self, "_fs_old", None)
+        return s is None or s.proc is None or s.proc.poll() is not None
+
+    def _fs_launch(self, rect) -> bool:
+        """Abre o scrcpy em ecrã inteiro (janela própria) no monitor `rect`."""
+        if not tools.find_tool("scrcpy", refresh=True):
+            return False
+        x, y = rect[0] + 40, rect[1] + 40
+        opts = dict(vars(self.cfg), fullscreen=True, fs_x=x, fs_y=y)
+        title = "APKit - " + (self.dev_info.get("name") or "Android")
+        s = MirrorSession(self.device.serial, self.adb.path, None, opts, mode="window", log_path=paths.scrcpy_log_file(),
+                          title=title, friendly_title=title)
+        s.start()
+        self.msession = s
+        self.m_state, self.m_error, self.m_note = "starting", "", ""
+        self.render_mirror_state()
+        self._start_loop()
+        self._fs_job = self.after(80, self._fs_tick)
+        return True
+
+    def _fs_restore(self):
+        """Saiu do ecrã inteiro: o ecrã normal volta à coluna (espera um instante para o scrcpy anterior largar o telemóvel)."""
+        def go():
+            self.render_mirror_state()
+            if self.device_ready and self.cfg.mirror_visible and not self.mirror_alive():
+                self._mirror_retries = 0
+                self.start_mirror()
+
+        self.after(450, go)
+        self.render_mirror_state()
+
+    def _fs_make_pill(self, rect):
+        """Botão discreto para sair, sempre por cima (é outra janela: o scrcpy em ecrã inteiro tapa tudo o que é do Tk)."""
         x, y, w, h = rect
-        top = tk.Toplevel(self)
-        top.withdraw()
-        top.configure(bg="black")
-        top.overrideredirect(True)
-        top.geometry("%dx%d+%d+%d" % (w, h, x, y))
-        top.attributes("-topmost", True)
-        fr = tk.Frame(top, bg="black", highlightthickness=0, bd=0)
-        fr.pack(fill="both", expand=True)
-        top.deiconify()
-        top.update()
-        if abs(top.winfo_width() - w) > 4 or abs(top.winfo_height() - h) > 4:  # o gestor de janelas não respeitou: repete
-            top.geometry("%dx%d+%d+%d" % (w, h, x, y))
-            top.update()
-        # botão para sair, sempre visível (a janela do scrcpy tapa tudo o que é do Tk, por isso é outra janela, no topo)
         pill = tk.Toplevel(self)
         pill.withdraw()
         pill.overrideredirect(True)
         pill.attributes("-topmost", True)
+        try:
+            pill.attributes("-alpha", 0.55)
+        except tk.TclError:
+            pass
         pill.configure(bg=th.pick(th.RAISED))
         b = tk.Button(pill, text="✕  " + T("mir.fs_exit"), command=self.exit_fullscreen, bg=th.pick(th.RAISED),
                       fg=th.pick(th.TEXT), activebackground=th.pick(th.BORDER), activeforeground=th.pick(th.TEXT), bd=0,
-                      padx=14, pady=8, font=(th.family(), -int(round(14 * self.tk_scale())), "bold"), cursor="hand2")
+                      padx=14, pady=7, font=(th.family(), -int(round(13 * self.tk_scale())), "bold"), cursor="hand2")
         b.pack()
+        pill.bind("<Enter>", lambda e: pill.attributes("-alpha", 1.0))
+        pill.bind("<Leave>", lambda e: pill.attributes("-alpha", 0.55))
         pill.update_idletasks()
         pw = pill.winfo_reqwidth()
-        pill.geometry("+%d+%d" % (x + w - pw - 14, y + 12))
+        pill.geometry("+%d+%d" % (x + w - pw - 16, y + 14))
         pill.deiconify()
         pill.lift()
-        top.bind("<Escape>", lambda e: self.exit_fullscreen())
-        top.bind("<F11>", lambda e: self.exit_fullscreen())
-        top.protocol("WM_DELETE_WINDOW", self.exit_fullscreen)
-        fr.bind("<Configure>", lambda e: self.msession and self.msession.fit(e.width, e.height) if self.fullscreen_active() else None)
+        pill.bind("<Escape>", lambda e: self.exit_fullscreen())
+        pill.bind("<F11>", lambda e: self.exit_fullscreen())
+        return pill
 
-        class W:
+    def _fs_destroy_pill(self, pill):
+        try:
+            pill.destroy()
+        except tk.TclError:
             pass
 
-        o = W()
-        o.top, o.frame, o.pill = top, fr, pill  # type: ignore[attr-defined]
-        self._fs_win = (top, fr)
-        return o
-
-    def _fs_destroy_window(self, o):
-        self._fs_win = None
-        for w in (o.pill, o.top):
-            try:
-                w.destroy()
-            except tk.TclError:
-                pass
+    def _fs_lift_pill(self, pill):
+        try:
+            pill.attributes("-topmost", True)
+            pill.lift()
+        except tk.TclError:
+            pass
 
     def _fs_notify(self, kind: str):
         self.toast(T("msg.fs_unavailable") if kind == "unavailable" else T("msg.fs_failed"), "warn", 5)
 
     def _fs_keys_down(self) -> bool:
-        s = self.msession
-        if not (s and s.win.ok):
+        win = embed.Win32()
+        if not win.ok:
             return False
-        return s.win.key_down(VK_ESCAPE) or s.win.key_down(VK_F11)
+        return win.key_down(VK_ESCAPE) or win.key_down(VK_F11)
 
     def _fs_tick(self):
         self._fs_job = None
         c = getattr(self, "_fs_ctl", None)
-        if c and c.state == "active":
+        if c and c.active:
             c.poll()
-            if c.state == "active":
+            if c.active:
                 self._fs_job = self.after(80, self._fs_tick)
             else:
-                self.layout_mirror()
+                self.render_mirror_state()
 
     def toggle_fullscreen(self):
         c = self._fs()
-        was = c.state
         c.toggle()
-        if was == "idle" and c.state == "active":
+        self.render_mirror_state()
+        if c.active and self._fs_job is None:
             self._fs_job = self.after(80, self._fs_tick)
-        elif was == "active":
-            self.layout_mirror()
 
     def exit_fullscreen(self):
         c = getattr(self, "_fs_ctl", None)
         if c and c.exit():
-            self.layout_mirror()
+            self.render_mirror_state()
 
     # ------------------------------------------------------------------ botão direito
     def poll_input(self):

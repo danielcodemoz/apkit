@@ -233,12 +233,30 @@ class AppsMixin:
             w.destroy()
         self.cards.clear()
         if not self.cfg.apps:
-            label(self.cards_frame, T("apps.empty"), 14, color=th.MUTED).grid(row=0, column=0, pady=30)
+            self._welcome_card(self.cards_frame).grid(row=0, column=0, sticky="ew", padx=6, pady=(14, 6))
         for i, e in enumerate(self.sorted_apps()):
             c = AppCard(self.cards_frame, self, e)
             c.grid(row=i, column=0, sticky="ew", padx=6, pady=5)
             self.cards[e.package] = c
         self.register_drop(self.cards_frame)
+
+    def _welcome_card(self, parent):
+        """Lista vazia (primeiro arranque ou sem apps): ecrã de boas-vindas em vez de uma lista em branco."""
+        c = card(parent)
+        inner = ctk.CTkFrame(c, fg_color="transparent")
+        inner.pack(padx=24, pady=(26, 22))
+        ring = ctk.CTkFrame(inner, width=72, height=72, corner_radius=36, fg_color=th.pick(th.RAISED))
+        ring.pack()
+        ring.pack_propagate(False)
+        ctk.CTkLabel(ring, text="", image=icons.icon("install", "accent", 34)).place(relx=0.5, rely=0.5, anchor="center")
+        label(inner, T("welcome.title"), 20, "bold", anchor="center").pack(pady=(14, 4))
+        label(inner, T("welcome.sub"), 13, color=th.MUTED, wraplength=460, justify="center", anchor="center").pack()
+        row = ctk.CTkFrame(inner, fg_color="transparent")
+        row.pack(pady=(16, 0))
+        btn(row, T("welcome.pick"), self.pick_apks, "primary", "folder_open", height=th.H_LG).pack(side="left", padx=4)
+        btn(row, T("btn.add_app"), self.add_app, "secondary", height=th.H_LG).pack(side="left", padx=4)
+        label(inner, T("welcome.phone"), 12, color=th.FAINT, wraplength=460, justify="center", anchor="center").pack(pady=(14, 0))
+        return c
 
     def refresh_cards(self):
         for c in self.cards.values():
@@ -282,7 +300,8 @@ class AppsMixin:
                 log.warning("apk ilegível: %s", e.apk)
 
     def initial_dir(self):
-        return str(paths.apk_teste()) if paths.apk_teste().exists() else None
+        d = paths.downloads()  # a pasta Transferências do próprio utilizador (onde os APKs costumam estar)
+        return str(d) if d.exists() else None
 
     def add_app(self):
         def browse():

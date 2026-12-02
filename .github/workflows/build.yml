@@ -96,6 +96,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path pack | Out-Null
           Copy-Item dist/APKit.exe pack/
+          Copy-Item build/apkit.ico pack/APKit.ico
           Copy-Item third_party/scrcpy-bin pack/scrcpy -Recurse
           New-Item -ItemType Directory -Force -Path pack/LICENSES | Out-Null
           Copy-Item third_party/licenses/* pack/LICENSES/
@@ -104,7 +105,9 @@ jobs:
           Compress-Archive -Path pack/* -DestinationPath APKit-windows-x64.zip -Force
           Get-Item APKit-windows-x64.zip | Format-List Name, Length
           Expand-Archive APKit-windows-x64.zip -DestinationPath zipcheck -Force
-          foreach ($f in "APKit.exe", "scrcpy/scrcpy.exe", "scrcpy/adb.exe", "scrcpy/scrcpy-server", "scrcpy/LICENSE.txt", "NOTICE", "THIRD-PARTY-NOTICES.md", "LICENSES/scrcpy-LICENSE-Apache-2.0.txt") {
+          python tools/privacy_check.py zipcheck
+          if ($LASTEXITCODE -ne 0) { Write-Error "o zip contém dados pessoais ou .apk"; exit 1 }
+          foreach ($f in "APKit.exe", "APKit.ico", "scrcpy/scrcpy.exe", "scrcpy/adb.exe", "scrcpy/scrcpy-server", "scrcpy/LICENSE.txt", "NOTICE", "THIRD-PARTY-NOTICES.md", "LICENSES/scrcpy-LICENSE-Apache-2.0.txt") {
             if (-not (Test-Path (Join-Path zipcheck $f))) { Write-Error "falta no zip: $f"; exit 1 }
           }
       - uses: actions/upload-artifact@v4

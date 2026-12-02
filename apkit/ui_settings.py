@@ -322,13 +322,7 @@ class SettingsMixin:
             label(b, T("set.embed_hint"), 11, color=th.FAINT, wraplength=360, justify="left").pack(anchor="w", pady=(0, 4))
         auto = tk.BooleanVar(value=self.cfg.mirror_auto_open)
         self._row(b, T("set.auto_open"), lambda p: switch(p, "", auto, command=lambda: self.set_val("mirror_auto_open", auto.get()), width=44))
-        sizes = [(v, T(l) if l.startswith("set.") else l) for v, l in SIZES]
-        sv = tk.StringVar(value=dict(sizes).get(str(self.cfg.mirror_max_size), "1024 px"))
-        self._row(b, T("set.size"), lambda p: option(p, [t for _, t in sizes], sv, width=190,
-                                                    command=lambda v: self.set_val("mirror_max_size", int(next(k for k, t in sizes if t == v)), True)))
-        bv = tk.StringVar(value=self.cfg.mirror_bitrate)
-        self._row(b, T("set.bitrate"), lambda p: option(p, ["2M", "4M", "8M", "16M"], bv, width=190,
-                                                       command=lambda v: self.set_val("mirror_bitrate", v, True)))
+        self._build_profile_rows(b)
         for key, tkey in (("mirror_awake", "set.awake"), ("mirror_screen_off", "set.screen_off"),
                           ("mirror_show_touches", "set.touches"), ("mirror_audio", "set.audio")):
             v = tk.BooleanVar(value=getattr(self.cfg, key))
@@ -338,10 +332,58 @@ class SettingsMixin:
             rv = tk.StringVar(value=dict(rc)[self.cfg.right_click])
             self._row(b, T("set.right_click"), lambda p: option(p, [t for _, t in rc], rv, width=210,
                                                                command=lambda v: self.set_val("right_click", next(k for k, t in rc if t == v), True)))
+        self._row(b, T("set.guide"), lambda p: btn(p, T("set.guide_open"), lambda: self.guide_open(0), "secondary", "help", height=34))
+        gv = tk.BooleanVar(value=not self.cfg.guide_hide)
+        self._row(b, T("set.guide_auto"), lambda p: switch(p, "", gv, command=lambda: self.set_val("guide_hide", not gv.get()), width=44))
+        self._row(b, T("set.shortcut"), lambda p: btn(p, T("set.shortcut_btn"), self.make_shortcut, "secondary", "plus", height=34))
+        self._row(b, T("dev.wireless"), lambda p: btn(p, T("set.wifi_open"), self.wireless_open, "secondary", "wifi", height=34))
         rm = [("auto", T("set.rec_auto")), ("screenrecord", "screenrecord"), ("scrcpy", "scrcpy")]
         rmv = tk.StringVar(value=dict(rm)[self.cfg.record_method])
         self._row(b, T("set.rec_method"), lambda p: option(p, [t for _, t in rm], rmv, width=190,
                                                           command=lambda v: self.set_val("record_method", next(k for k, t in rm if t == v))))
+
+    # -- fluidez: perfis + fps / débito / resolução (v0.2.5) -------------------------------
+    def _build_profile_rows(self, b):
+        from . import profiles
+
+        names = {"rapido": T("set.prof_rapido"), "equilibrado": T("set.prof_equilibrado"), "qualidade": T("set.prof_qualidade"),
+                 "personalizado": T("set.prof_personalizado")}
+        pv = tk.StringVar(value=names[self.cfg.mirror_profile if self.cfg.mirror_profile in names else "personalizado"])
+        sizes = [(str(v), T("set.size_orig") if v == 0 else "%d px" % v) for v in profiles.SIZE_CHOICES]
+        fpss = [(str(v), "%d fps" % v) for v in profiles.FPS_CHOICES] + [("0", T("set.fps_free"))]
+        sv = tk.StringVar(value=dict(sizes).get(str(self.cfg.mirror_max_size), "%d px" % self.cfg.mirror_max_size))
+        fv = tk.StringVar(value=dict(fpss).get(str(self.cfg.mirror_fps), "%d fps" % self.cfg.mirror_fps))
+        bv = tk.StringVar(value=self.cfg.mirror_bitrate)
+
+        def pick_profile(v):
+            key = next(k for k, t in names.items() if t == v)
+            if key != "personalizado":
+                profiles.apply_profile(self.cfg, key)
+                sv.set(dict(sizes).get(str(self.cfg.mirror_max_size), ""))
+                fv.set(dict(fpss).get(str(self.cfg.mirror_fps), ""))
+                bv.set(self.cfg.mirror_bitrate)
+            else:
+                self.cfg.mirror_profile = "personalizado"
+            self.save_cfg()
+            if self.mirror_alive():
+                self.toast(T("msg.profile_applied"), "info", 5)
+
+        def custom(key, val):
+            setattr(self.cfg, key, val)
+            self.cfg.mirror_profile = profiles.detect_profile(self.cfg)
+            pv.set(names[self.cfg.mirror_profile])
+            self.save_cfg()
+            if self.mirror_alive():
+                self.toast(T("msg.mirror_restart_hint"), "info", 5)
+
+        self._row(b, T("set.profile"), lambda p: option(p, [names[k] for k in profiles.ORDER], pv, width=190, command=pick_profile))
+        label(b, T("set.profile_hint"), 11, color=th.FAINT, wraplength=360, justify="left").pack(anchor="w", pady=(0, 4))
+        self._row(b, T("set.fps"), lambda p: option(p, [t for _, t in fpss], fv, width=190,
+                                                    command=lambda v: custom("mirror_fps", int(next(k for k, t in fpss if t == v)))))
+        self._row(b, T("set.size"), lambda p: option(p, [t for _, t in sizes], sv, width=190,
+                                                    command=lambda v: custom("mirror_max_size", int(next(k for k, t in sizes if t == v)))))
+        self._row(b, T("set.bitrate"), lambda p: option(p, list(profiles.BITRATE_CHOICES), bv, width=190,
+                                                       command=lambda v: custom("mirror_bitrate", v)))
 
     # ------------------------------------------------------------------ pastas
     def _build_files_section(self, sc):
@@ -358,6 +400,12 @@ class SettingsMixin:
         r2.add(btn(r2, T("set.storage_save"), self.save_storage, "secondary", "check", height=32, size=12))
         r2.add(btn(r2, T("set.storage_default"), lambda: self.apply_storage(""), "ghost", "undo", height=32, size=12))
         r2.add(btn(r2, T("btn.open_folder"), lambda: self.open_folder(paths.storage_root()), "ghost", "folder", height=32, size=12))
+
+    def make_shortcut(self):
+        from . import shortcut
+
+        ok, info = shortcut.create("desktop")
+        self.toast(T("set.shortcut_ok", path=info) if ok else T("set.shortcut_fail", why=info), "ok" if ok else "warn", 6)
 
     def choose_mirror_mode(self, value: str):
         mode = "embedded" if value == T("set.mode_embedded") else "window"
@@ -472,7 +520,9 @@ class SettingsMixin:
         s = self.msession
         if s is not None:
             self.last_embed_diag = s.diagnostics()
-        return getattr(self, "last_embed_diag", "") or "(ainda não houve ecrã incorporado nesta sessão)"
+        base = getattr(self, "last_embed_diag", "") or "(ainda não houve ecrã incorporado nesta sessão)"
+        return base + "\nfluidez: perfil=%s, %s fps, %s px, %s | %s" % (
+            self.cfg.mirror_profile, self.cfg.mirror_fps, self.cfg.mirror_max_size, self.cfg.mirror_bitrate, self.lag.summary())
 
     def export_diagnostic(self):
         self.toast(T("diag.working"), "info", 20)

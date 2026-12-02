@@ -315,7 +315,7 @@ def test_each_method_works_with_a_real_sdl3_window(method):
 
 @needs_win
 def test_sdl_that_resets_the_style_falls_through_to_overlay():
-    """Um SDL que tira o WS_CHILD (o que se suspeitou no portátil do Daniel): os dois SetParent são desfeitos e a
+    """Um SDL que tira o WS_CHILD (o que se suspeitou num portátil real): os dois SetParent são desfeitos e a
     sobreposição assume, sem janela solta e sem aviso."""
     import tkinter as tk
 

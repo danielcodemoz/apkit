@@ -1,4 +1,4 @@
-"""Pacote de diagnóstico (ZIP) para o Daniel enviar quando algo corre mal: registos, versões, último erro do scrcpy."""
+"""Pacote de diagnóstico (ZIP) para o utilizador enviar quando algo corre mal: registos, versões, último erro do scrcpy."""
 from __future__ import annotations
 
 import json
