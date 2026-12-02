@@ -242,6 +242,17 @@ class Win32:
         if self.ok and hwnd:
             self._set(hwnd, GWL_STYLE, self._get(hwnd, GWL_STYLE) | WS_CLIPCHILDREN)
 
+    def clip_ancestors(self, hwnd: int) -> int:
+        """WS_CLIPCHILDREN em todos os ascendentes do frame do ecrã (até à janela de topo): quando o Tk repinta a página ou
+        o tema, não pinta por cima da janela do scrcpy (ficava um rectângulo em branco). Devolve quantos tocou."""
+        n = 0
+        p = self.parent_of(hwnd) if self.ok and hwnd else 0
+        while p and n < 16:
+            self.add_clipchildren(p)
+            n += 1
+            p = self.parent_of(p)
+        return n
+
     # -- erros e diagnóstico -------------------------------------------------------
     @staticmethod
     def err() -> int:
@@ -447,6 +458,48 @@ class Win32:
     def hide(self, child: int) -> None:
         if self.ok and child:
             self.u.ShowWindow(child, SW_HIDE)
+
+    def redraw(self, hwnd: int) -> bool:
+        """Obriga a janela (e as filhas) a repintar-se já. O SDL só apresenta imagem quando há um vídeo novo: um ecrã parado
+        ficaria em branco depois de o anfitrião ter pintado por cima; o WM_PAINT faz o scrcpy desenhar de novo."""
+        if not (self.ok and hwnd and self.is_window(hwnd)):
+            return False
+        try:
+            RDW = 0x0001 | 0x0004 | 0x0080 | 0x0100  # INVALIDATE | INTERNALPAINT | ALLCHILDREN | UPDATENOW
+            self.u.RedrawWindow.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
+            return bool(self.u.RedrawWindow(hwnd, None, None, RDW))
+        except Exception:
+            return False
+
+    def key_down(self, vk: int) -> bool:
+        """A tecla está carregada neste momento (para Esc/F11 no ecrã inteiro: o SDL fica com o teclado)."""
+        return bool(self.ok and (self.u.GetAsyncKeyState(vk) & 0x8000))
+
+    def monitor_rect(self, hwnd: int) -> tuple[int, int, int, int] | None:
+        """(x, y, largura, altura) do monitor inteiro onde está a janela, em píxeis físicos (None se não souber)."""
+        if not (self.ok and hwnd):
+            return None
+        try:
+            from ctypes import wintypes
+
+            u = self.u
+            u.MonitorFromWindow.restype = ctypes.c_void_p
+            u.MonitorFromWindow.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+            mon = u.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST
+
+            class MI(ctypes.Structure):
+                _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                            ("dwFlags", wintypes.DWORD)]
+
+            mi = MI()
+            mi.cbSize = ctypes.sizeof(MI)
+            u.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.POINTER(MI)]
+            if mon and u.GetMonitorInfoW(mon, ctypes.byref(mi)):
+                r = mi.rcMonitor
+                return r.left, r.top, r.right - r.left, r.bottom - r.top
+        except Exception:
+            pass
+        return None
 
     def focus(self, child: int) -> None:
         """Dá o foco do teclado à janela embebida (processos diferentes precisam de AttachThreadInput)."""

@@ -30,7 +30,8 @@ class Dialog(ctk.CTkToplevel):
         self.foot = ctk.CTkFrame(self, fg_color="transparent")
         self.foot.pack(fill="x", padx=24, pady=(14, 20))
 
-    def button(self, text: str, value=None, kind="secondary", icon=None, command: Callable | None = None, keep=False):
+    def button(self, text: str, value=None, kind="secondary", icon=None, command: Callable | None = None, keep=False,
+               stack: bool = False):
         def go():
             if command:
                 command()
@@ -42,7 +43,10 @@ class Dialog(ctk.CTkToplevel):
                 self.close()
 
         b = btn(self.foot, text, go, kind, icon, height=36)
-        b.pack(side="right", padx=(8, 0))
+        if stack:  # botões longos (3 ou mais opções): um por linha, na largura toda
+            b.pack(fill="x", pady=3)
+        else:
+            b.pack(side="right", padx=(8, 0))
         return b
 
     def close(self):
@@ -85,13 +89,14 @@ class Dialog(ctk.CTkToplevel):
         return self.result
 
 
-def ask(parent, title: str, message: str, buttons: list[tuple[str, str, str]], width: int = 520) -> str:
-    """`buttons` = [(id, texto, estilo)] com estilo primary|danger|ghost|secondary. Devolve o id escolhido."""
+def ask(parent, title: str, message: str, buttons: list[tuple[str, str, str]], width: int = 520, stack: bool = False) -> str:
+    """`buttons` = [(id, texto, estilo)] com estilo primary|danger|ghost|secondary. Devolve o id escolhido.
+    `stack=True`: um botão por linha (de cima para baixo, pela ordem dada; o último é o cancelar, também o resultado do Esc)."""
     d = Dialog(parent, title, width)
     d.result = buttons[-1][0]
     label(d.body, message, 13, color=th.MUTED, justify="left", wraplength=width - 52).pack(fill="x", anchor="w")
-    for bid, text, kind in reversed(buttons):
-        d.button(text, bid, "secondary" if kind == "ghost" else kind)
+    for bid, text, kind in (buttons if stack else reversed(buttons)):
+        d.button(text, bid, "secondary" if kind == "ghost" else kind, stack=stack)
     return d.run()
 
 

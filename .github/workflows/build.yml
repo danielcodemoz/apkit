@@ -44,6 +44,8 @@ jobs:
     name: .exe (Windows)
     needs: test
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -106,33 +108,23 @@ jobs:
             if (-not (Test-Path (Join-Path zipcheck $f))) { Write-Error "falta no zip: $f"; exit 1 }
           }
       - uses: actions/upload-artifact@v4
+        continue-on-error: true   # a quota de artefactos do repositório pode estar cheia: não deve travar a release
         with:
           name: APKit-windows-x64
           path: APKit-windows-x64.zip
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: selfcheck
           path: selfcheck.json
-
-  release:
-    name: publicar release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: APKit-windows-x64
-      - name: Criar release com o zip
+      - name: Publicar a release com o zip (só em tags vN.N.N)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PYTHONIOENCODING: utf-8
         run: |
-          python3 tools/release_notes.py "$GITHUB_REF_NAME" > notes.md
-          gh release create "$GITHUB_REF_NAME" APKit-windows-x64.zip \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "APKit $GITHUB_REF_NAME" \
-            --notes-file notes.md
+          python tools/release_notes.py "$env:GITHUB_REF_NAME" | Out-File -Encoding utf8 notes.md
+          gh release create "$env:GITHUB_REF_NAME" APKit-windows-x64.zip --repo "$env:GITHUB_REPOSITORY" --title "APKit $env:GITHUB_REF_NAME" --notes-file notes.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
