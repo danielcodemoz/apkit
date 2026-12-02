@@ -222,6 +222,33 @@ CRASH_MARKERS = (
 
 LEVEL_ORDER = {"crash": 0, "error": 1, "warn": 2, "info": 3}
 
+# Ruído do sistema: etiquetas (tags) do ColorOS/OPPO, serviços do Google e do Android que despejam erros sem relação com a
+# app testada (p. ex. NameNotFoundException do próprio pacote logo a seguir à instalação). Só conta quando a linha NÃO vem
+# do processo da app; as falhas reais (FATAL EXCEPTION, ANR, AndroidRuntime) nunca são ruído.
+NOISE_TAGS = frozenset(t.lower() for t in (
+    "SatelliteAppTracker", "AppCache", "HealthPackageChangesMonitor", "NotificationPrefHelper", "MidiService",
+    "OplusAppQuickStart", "GmscoreIpa", "WorkSourceUtil", "Icing", "Finsky", "OplusQConfigSetting", "HCPackageInfoUtils",
+    "PackageUtils", "PackageManagerServiceUtilsExtImpl", "OplusDexoptUtils", "QosSceneRecognizer", "OplusThermalStats",
+    "SchedAssist", "ashmem", "OplusPredictiveBackController", "OplusBracketLog", "IJankManager", "UAH_CLIENT",
+    "runtime_flags"))
+NOISE_TAG_PREFIXES = ("oplus", "coloros", "heytap")
+REAL_CRASH_MARKERS = ("FATAL EXCEPTION", "ANR in", "Fatal signal", "AndroidRuntime")
+
+
+def is_system_noise(line: LogLine, pids: set[int], package: str = "") -> bool:
+    """True para linhas de ruído do sistema (não são da app nem falhas reais). Função pura, testada."""
+    if line.pid in pids:
+        return False  # o processo da própria app: nunca é ruído
+    text = line.tag + " " + line.msg
+    if any(k in text for k in REAL_CRASH_MARKERS) or line.level in ("F", "A"):
+        return False
+    tag = line.tag.strip().lower()
+    if tag in NOISE_TAGS or tag.startswith(NOISE_TAG_PREFIXES):
+        return True
+    if "NameNotFoundException" in line.msg:  # Play Protect/ColorOS a perguntar pelo pacote depois de instalar
+        return True
+    return False
+
 
 def classify_log_line(
     line: LogLine,

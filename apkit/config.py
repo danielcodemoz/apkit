@@ -39,6 +39,7 @@ SETTING_DEFAULTS: dict = {
     "mirror_mode": "embedded",    # embedded (o ecrã dentro da coluna do APKit) | window (janela própria do scrcpy)
     "experimental": False,        # mostra as funções experimentais (macros, cópia de dados, rede/idioma por app, inspecção…)
     "tools_prefer": "system",     # system (PATH/WinGet primeiro, como na v0.1) | bundled
+    "show_noise": False,          # Erros: mostrar também o ruído do sistema (por omissão fica escondido)
     "mirror_visible": True,
     "mirror_auto_open": True,     # abre (e volta a incorporar) o ecrã ao ligar o telemóvel
     "mirror_max_size": 1024,
@@ -87,6 +88,7 @@ class Config:
     tools_prefer: str = "system"
     mirror_visible: bool = True
     mirror_auto_open: bool = True
+    show_noise: bool = False
     mirror_max_size: int = 1024
     mirror_bitrate: str = "8M"
     mirror_awake: bool = True

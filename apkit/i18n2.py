@@ -2,6 +2,11 @@
 
 N: dict[str, tuple[str, str]] = {
     # --- Sobre
+    "log.show_noise": ("Mostrar ruído do sistema", "Show system noise"),
+    "log.show_noise_tip": ("Esconde por omissão os erros do Android/ColorOS/Google que não são da tua app (NameNotFoundException do pacote logo após instalar, SchedAssist, IJankManager…). As falhas reais (FATAL EXCEPTION, ANR) aparecem sempre.",
+                           "Hides by default Android/ColorOS/Google errors that are not from your app (NameNotFoundException for the package right after install, SchedAssist, IJankManager…). Real crashes (FATAL EXCEPTION, ANR) always show."),
+    "log.noise_hidden": ("{n} de ruído do sistema escondidas", "{n} system-noise lines hidden"),
+    "exp.txt_all": ("Relatório TXT completo (com ruído do sistema)", "Full TXT report (with system noise)"),
     "about.title": ("Sobre o APKit", "About APKit"),
     "about.b_third": ("Componentes", "Components"),
     "about.b_lic": ("Licença", "Licence"),
