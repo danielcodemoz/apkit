@@ -574,3 +574,232 @@ def scaled_size(width: int, height: int, long_edge: int) -> str:
 
 def is_mp4(header: bytes) -> bool:
     return len(header) >= 12 and header[4:8] == b"ftyp"
+
+
+# --------------------------------------------------------------------------
+# ficheiros, memória, ecrã, orientação
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class RemoteFile:
+    name: str
+    is_dir: bool = False
+    size: int = 0
+    date: str = ""
+    perm: str = ""
+    link: str = ""
+
+
+_LS = re.compile(
+    r"^(?P<perm>[dlcbps-][rwxsStT?-]{8,9})[.+@]?\s+(?:\d+\s+)?(?:(?P<owner>\S+)\s+(?P<group>\S+)\s+)?"
+    r"(?:(?P<size>\d+)\s+)?(?P<date>\d{4}-\d{2}-\d{2})\s+(?P<time>\d{1,2}:\d{2})\s+(?P<name>.+?)\s*$"
+)
+
+
+def parse_ls(output: str) -> list[RemoteFile]:
+    """`ls -la` do Android (toybox) -> lista de ficheiros/pastas (pastas primeiro, por nome)."""
+    items: list[RemoteFile] = []
+    for raw in output.splitlines():
+        m = _LS.match(raw.strip())
+        if not m:
+            continue
+        name = m.group("name")
+        link = ""
+        if m.group("perm").startswith("l") and " -> " in name:
+            name, link = name.split(" -> ", 1)
+        if name in (".", ".."):
+            continue
+        is_dir = m.group("perm").startswith("d") or (bool(link) and link.endswith("/"))
+        items.append(RemoteFile(name, is_dir, int(m.group("size") or 0), m.group("date") + " " + m.group("time"),
+                                m.group("perm"), link))
+    items.sort(key=lambda f: (not f.is_dir, f.name.lower()))
+    return items
+
+
+def ls_error(output: str) -> str:
+    low = output.lower()
+    if "permission denied" in low:
+        return "permission"
+    if "no such file" in low:
+        return "missing"
+    if "not a directory" in low:
+        return "notdir"
+    return ""
+
+
+def join_remote(base: str, name: str) -> str:
+    return (base.rstrip("/") + "/" + name) if base != "/" else "/" + name
+
+
+def parent_remote(path: str) -> str:
+    p = path.rstrip("/")
+    if not p or "/" not in p:
+        return "/"
+    return p.rsplit("/", 1)[0] or "/"
+
+
+def parse_meminfo(output: str) -> dict:
+    """`cat /proc/meminfo` -> {total, avail, used} em bytes."""
+    d: dict = {}
+    for line in output.splitlines():
+        m = re.match(r"(\w+):\s+(\d+)\s*kB", line)
+        if m:
+            d[m.group(1)] = int(m.group(2)) * 1024
+    out: dict = {}
+    if "MemTotal" in d:
+        out["total"] = d["MemTotal"]
+        avail = d.get("MemAvailable", d.get("MemFree", 0))
+        out["avail"] = avail
+        out["used"] = d["MemTotal"] - avail
+    return out
+
+
+def parse_pss(output: str) -> int | None:
+    """`dumpsys meminfo <pacote>` -> PSS total em bytes."""
+    m = re.search(r"TOTAL PSS:\s*([\d,.]+)", output) or re.search(r"^\s*TOTAL\s+([\d,.]+)", output, re.M)
+    if not m:
+        return None
+    try:
+        return int(re.sub(r"[,.]", "", m.group(1))) * 1024
+    except ValueError:
+        return None
+
+
+def parse_orientation(output: str) -> int | None:
+    """0..3 a partir de `dumpsys input` (SurfaceOrientation) ou `dumpsys window` (mCurrentRotation)."""
+    m = re.search(r"SurfaceOrientation:\s*(\d)", output)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"mCurrentRotation=ROTATION_(\d+)", output)
+    if m:
+        return {"0": 0, "90": 1, "180": 2, "270": 3}.get(m.group(1))
+    m = re.search(r"mCurrentRotation=(\d)", output)
+    return int(m.group(1)) if m else None
+
+
+def parse_screen_state(output: str) -> bool | None:
+    """True = ecrã ligado. `dumpsys power`: mWakefulness=Awake|Asleep|Dozing, Display Power: state=ON|OFF."""
+    m = re.search(r"mWakefulness=(\w+)", output)
+    if m:
+        return m.group(1).lower() == "awake"
+    m = re.search(r"Display Power: state=(\w+)", output)
+    if m:
+        return m.group(1).upper() == "ON"
+    return None
+
+
+def parse_density_override(output: str) -> int | None:
+    m = re.search(r"Override density:\s*(\d+)", output)
+    return int(m.group(1)) if m else None
+
+
+# --------------------------------------------------------------------------
+# CPU e hierarquia de UI (uiautomator)
+# --------------------------------------------------------------------------
+
+
+def parse_cpu_stat(output: str) -> tuple[int, int] | None:
+    """Primeira linha de /proc/stat -> (total, parado)."""
+    for line in output.splitlines():
+        if line.startswith("cpu "):
+            try:
+                v = [int(x) for x in line.split()[1:]]
+            except ValueError:
+                return None
+            if len(v) < 4:
+                return None
+            idle = v[3] + (v[4] if len(v) > 4 else 0)
+            return sum(v[:8]), idle
+    return None
+
+
+def cpu_percent(prev: tuple[int, int] | None, cur: tuple[int, int] | None) -> float | None:
+    if not prev or not cur or cur[0] <= prev[0]:
+        return None
+    dt, di = cur[0] - prev[0], cur[1] - prev[1]
+    return max(0.0, min(100.0, 100.0 * (dt - di) / dt))
+
+
+@dataclass
+class UiNode:
+    cls: str = ""
+    text: str = ""
+    rid: str = ""
+    desc: str = ""
+    package: str = ""
+    bounds: tuple = (0, 0, 0, 0)
+    clickable: bool = False
+    depth: int = 0
+
+    @property
+    def area(self) -> int:
+        x1, y1, x2, y2 = self.bounds
+        return max(x2 - x1, 0) * max(y2 - y1, 0)
+
+    @property
+    def short_class(self) -> str:
+        return self.cls.rsplit(".", 1)[-1]
+
+
+_BOUNDS = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
+
+
+def parse_ui_dump(xml: str) -> list[UiNode]:
+    """XML do `uiautomator dump` -> lista plana de nós (com profundidade)."""
+    import xml.etree.ElementTree as ET
+
+    i = xml.find("<?xml")
+    j = xml.find("<hierarchy")
+    start = i if i >= 0 else j
+    if start < 0:
+        return []
+    end = xml.rfind("</hierarchy>")
+    body = xml[start:end + len("</hierarchy>")] if end >= 0 else xml[start:]
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError:
+        return []
+    out: list[UiNode] = []
+
+    def walk(el, depth):
+        for ch in el:
+            if ch.tag != "node":
+                continue
+            m = _BOUNDS.fullmatch(ch.get("bounds", ""))
+            b = tuple(int(x) for x in m.groups()) if m else (0, 0, 0, 0)
+            out.append(UiNode(ch.get("class", ""), ch.get("text", ""), ch.get("resource-id", ""),
+                              ch.get("content-desc", ""), ch.get("package", ""), b,
+                              ch.get("clickable") == "true", depth))
+            walk(ch, depth + 1)
+
+    walk(root, 0)
+    return out
+
+
+def node_at(nodes: list[UiNode], x: int, y: int) -> UiNode | None:
+    """O nó mais pequeno (mais fundo) que contém o ponto."""
+    best: UiNode | None = None
+    for n in nodes:
+        x1, y1, x2, y2 = n.bounds
+        if x1 <= x < x2 and y1 <= y < y2 and n.area > 0:
+            if best is None or n.area < best.area or (n.area == best.area and n.depth >= best.depth):
+                best = n
+    return best
+
+
+def device_point(px: float, py: float, host_w: float, host_h: float, dev_w: int, dev_h: int) -> tuple[int, int]:
+    """Posição no ecrã do APKit (relativa ao espelho) -> pixel do telemóvel."""
+    if host_w <= 0 or host_h <= 0:
+        return 0, 0
+    x = int(max(0.0, min(1.0, px / host_w)) * (dev_w - 1))
+    y = int(max(0.0, min(1.0, py / host_h)) * (dev_h - 1))
+    return x, y
+
+
+def fit_aspect(avail_w: int, avail_h: int, dev_w: int, dev_h: int) -> tuple[int, int]:
+    """Maior caixa com a proporção do telemóvel que cabe em avail_w x avail_h."""
+    if dev_w <= 0 or dev_h <= 0 or avail_w <= 0 or avail_h <= 0:
+        return max(avail_w, 1), max(avail_h, 1)
+    s = min(avail_w / dev_w, avail_h / dev_h)
+    return max(int(dev_w * s), 1), max(int(dev_h * s), 1)

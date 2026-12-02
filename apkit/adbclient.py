@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shutil
+import os
 import subprocess
 import threading
 import time
@@ -281,6 +282,150 @@ class Adb:
 
     def set_stay_awake(self, on: bool) -> bool:
         return self.shell("svc", "power", "stayon", "true" if on else "false", timeout=10).ok
+
+    # -- teclas, ecrã e diagnóstico -------------------------------------------------
+    KEYS = {"back": 4, "home": 3, "recents": 187, "vol_up": 24, "vol_down": 25, "power": 26, "wake": 224,
+            "sleep": 223, "menu": 82, "mute": 164, "enter": 66, "del": 67}
+
+    def key(self, name: str | int) -> bool:
+        code = self.KEYS.get(name, name) if isinstance(name, str) else name
+        return self.shell("input", "keyevent", str(code), timeout=8).ok
+
+    def text(self, value: str) -> bool:
+        """Escreve texto no campo em foco (`input text`, sem espaços problemáticos)."""
+        safe = value.replace("%", "%25").replace(" ", "%s")
+        return self.shell("input", "text", safe, timeout=10).ok
+
+    def tap(self, x: int, y: int) -> bool:
+        return self.shell("input", "tap", str(int(x)), str(int(y)), timeout=8).ok
+
+    def swipe(self, x1: int, y1: int, x2: int, y2: int, ms: int = 300) -> bool:
+        return self.shell("input", "swipe", *[str(int(v)) for v in (x1, y1, x2, y2, ms)], timeout=8).ok
+
+    def screen_on(self) -> bool | None:
+        r = self.sh("dumpsys power | grep -E 'mWakefulness=|Display Power'", timeout=8)
+        return parsers.parse_screen_state(r.out) if r.ok else None
+
+    def set_screen(self, on: bool) -> bool:
+        return self.key("wake" if on else "sleep")
+
+    def orientation(self) -> int | None:
+        r = self.sh("dumpsys input | grep -m1 SurfaceOrientation", timeout=8)
+        return parsers.parse_orientation(r.out) if r.ok else None
+
+    def set_density(self, dpi: int | None) -> bool:
+        return self.shell("wm", "density", str(dpi) if dpi else "reset", timeout=10).ok
+
+    def density_state(self) -> tuple[int | None, int | None]:
+        """(físico, override)."""
+        r = self.shell("wm", "density", timeout=8)
+        import re as _re
+
+        m = _re.search(r"Physical density:\s*(\d+)", r.out)
+        return (int(m.group(1)) if m else None), parsers.parse_density_override(r.out)
+
+    def meminfo(self) -> dict:
+        r = self.shell("cat", "/proc/meminfo", timeout=8)
+        return parsers.parse_meminfo(r.out) if r.ok else {}
+
+    def app_memory(self, package: str) -> int | None:
+        r = self.shell("dumpsys", "meminfo", package, timeout=20)
+        return parsers.parse_pss(r.out) if r.ok else None
+
+    def cpu_snapshot(self, lines: int = 12) -> str:
+        r = self.sh("top -b -n 1 -m 10 2>&1 | head -n %d" % (lines + 6), timeout=15)
+        return r.out.strip()
+
+    def run_command(self, command: str, timeout: float = 30.0) -> tuple[int, str]:
+        """Terminal: corre um comando no telemóvel e devolve (código, saída)."""
+        r = self.sh(command, timeout=timeout)
+        return r.rc, r.text
+
+    def ui_dump(self) -> list[parsers.UiNode]:
+        """Hierarquia de UI actual (uiautomator dump)."""
+        tmp = "/data/local/tmp/apkit_ui.xml"
+        r = self.sh("uiautomator dump %s >/dev/null 2>&1; cat %s; rm -f %s" % (tmp, tmp, tmp), timeout=30)
+        nodes = parsers.parse_ui_dump(r.out)
+        if not nodes:
+            raise AdbError("ui_dump", r.text[-300:])
+        return nodes
+
+    def screencap_bytes(self) -> bytes:
+        """PNG do ecrã sem o gravar em disco (exec-out screencap)."""
+        try:
+            p = subprocess.run(self._base() + ["exec-out", "screencap", "-p"], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
+                               creationflags=tools.popen_flags())
+        except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as e:
+            raise AdbError("screencap_failed", str(e))
+        data = p.stdout.replace(b"\r\n", b"\n") if os.name == "nt" and not p.stdout.startswith(b"\x89PNG\r\n") else p.stdout
+        if not data.startswith(b"\x89PNG"):
+            # ecrã não obtido por exec-out: usa o caminho normal
+            png = self.screenshot("_tmp")
+            data = png.read_bytes()
+            png.unlink(missing_ok=True)
+        return data
+
+    def statusbar(self, what: str) -> bool:
+        """what: expand-notifications | expand-settings | collapse."""
+        return self.shell("cmd", "statusbar", what, timeout=8).ok
+
+    def set_clipboard_text(self, text: str) -> bool:
+        """Cola texto no telemóvel escrevendo-o no campo em foco."""
+        return self.text(text)
+
+    def backup_data(self, package: str, label: str) -> Path:
+        """Cópia dos dados da app (só apps debuggable: usa run-as + tar)."""
+        tmp = paths.tmp_dir() / ("bk_%d.tar" % int(time.time() * 1000))
+        with open(tmp, "wb") as f:
+            p = subprocess.run(self._base() + ["exec-out", "run-as", package, "tar", "cf", "-", "."],
+                               stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.PIPE, timeout=600,
+                               creationflags=tools.popen_flags())
+        err = p.stderr.decode("utf-8", "replace")
+        if p.returncode != 0 or tmp.stat().st_size < 10 or "not debuggable" in err or "unknown package" in err.lower():
+            tmp.unlink(missing_ok=True)
+            raise AdbError("backup_failed", err.strip() or "run-as falhou (a app não é debuggable?)")
+        return paths.store(tmp, paths.out_file(label, "dados_%s" % package, "tar"))
+
+    def restore_data(self, package: str, tar_file: str) -> tuple[bool, str]:
+        remote = "/data/local/tmp/apkit_restore.tar"
+        r = self.run("push", tar_file, remote, timeout=300)
+        if not r.ok:
+            return False, r.text
+        self.force_stop(package)
+        r2 = self.sh("run-as %s sh -c 'tar xf %s' 2>&1; echo rc=$?" % (package, remote), timeout=120)
+        self.shell("rm", "-f", remote, timeout=8)
+        return "rc=0" in r2.out, r2.text
+
+    # -- ficheiros do telemóvel -------------------------------------------------
+    def list_dir(self, path: str) -> list[parsers.RemoteFile]:
+        r = self.sh("ls -la '%s/' 2>&1" % path.rstrip("/").replace("'", "'\\''"), timeout=15)
+        items = parsers.parse_ls(r.out)
+        if not items:
+            err = parsers.ls_error(r.out)
+            if err:
+                raise AdbError("ls_" + err, r.out.strip())
+            if r.timed_out or r.missing or (not r.ok and not r.out.strip()):
+                raise AdbError("device", r.text)
+        return items
+
+    def remove(self, path: str, recursive: bool = False) -> tuple[bool, str]:
+        r = self.sh("rm %s'%s' 2>&1" % ("-rf " if recursive else "-f ", path.replace("'", "'\\''")), timeout=30)
+        return r.ok and "denied" not in r.out.lower() and "No such" not in r.out, r.text
+
+    def mkdir(self, path: str) -> tuple[bool, str]:
+        r = self.sh("mkdir -p '%s' 2>&1" % path.replace("'", "'\\''"), timeout=15)
+        return r.ok and "denied" not in r.out.lower() and "Read-only" not in r.out, r.text
+
+    def push_to(self, local: str, remote_dir: str) -> tuple[bool, str]:
+        r = self.run("push", local, remote_dir.rstrip("/") + "/", timeout=600)
+        return r.ok and "pushed" in r.text, r.text
+
+    def pull_remote(self, remote: str, folder: str = "Ficheiros") -> Path:
+        """Copia um ficheiro/pasta do telemóvel para Downloads\\APKit\\<folder>\\ (mantém o nome)."""
+        name = remote.rstrip("/").rsplit("/", 1)[-1] or "raiz"
+        dest = paths.app_dir(folder) / name
+        return self.pull_to(remote.rstrip("/"), dest, timeout=900)
 
     # -- ficheiros ------------------------------------------------------------
     def pull_to(self, remote: str, dest: Path, timeout: float = 180) -> Path:
