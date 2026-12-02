@@ -30,7 +30,7 @@ def exercised(tmp_path, monkeypatch):
     from tkinter import filedialog
 
     # diálogos: respondem sozinhos (botão não-perigoso), formulários cancelam, selectores de ficheiros cancelam
-    monkeypatch.setattr(dialogs, "ask", lambda parent, title, msg, buttons, width=520: next((b[0] for b in buttons if b[2] != "danger"), buttons[0][0]))
+    monkeypatch.setattr(dialogs, "ask", lambda parent, title, msg, buttons, width=520, stack=False: next((b[0] for b in buttons if b[2] != "danger"), buttons[0][0]))
     monkeypatch.setattr(dialogs.Dialog, "run", lambda self, max_h=0.88: (self.update_idletasks(), self.destroy(), None)[-1])
     monkeypatch.setattr(dialogs, "form", lambda *a, **k: None)
     monkeypatch.setattr(dialogs, "show_text", lambda *a, **k: None)

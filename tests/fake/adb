@@ -199,6 +199,9 @@ def main(argv):
     if serial_given and serial_given not in (SERIAL, "192.168.1.50:5555"):
         err("adb: device '%s' not found" % serial_given)
         return 1
+    if cmd in ("install", "install-multiple", "uninstall"):
+        with (STATE / "ops.log").open("a") as f:
+            f.write(" ".join([cmd] + list(args[1:])) + "\n")
     if cmd in ("install", "install-multiple"):
         from apkit.axml import read_apk
         flags = [a for a in args[1:] if a.startswith("-")]
