@@ -109,7 +109,23 @@ class FilesMixin:
             "file": ImageTk.PhotoImage(icons.pil_icon("file", "muted", 18)),
         }
         self.register_drop(f)
+        self.on_theme(self.files_retheme)
         self.files_load()
+
+    def files_retheme(self):
+        """Tema novo: estilo do Treeview, ícones das linhas e cores da fila de envios."""
+        self.style_tree()
+        for key, name, role in (("dir", "folder", "accent"), ("file", "file", "muted")):
+            try:
+                self._fphotos[key].paste(icons.pil_icon(name, role, 18))
+            except Exception:
+                pass
+        try:
+            self.pq_tree.tag_configure("ok", foreground=th.pick(th.OK))
+            self.pq_tree.tag_configure("fail", foreground=th.pick(th.ERR))
+            self.pq_tree.tag_configure("run", foreground=th.pick(th.accent()))
+        except (AttributeError, tk.TclError):
+            pass
 
     def style_tree(self):
         st = ttk.Style(self)

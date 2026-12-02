@@ -107,6 +107,7 @@ class MirrorMixin:
             self.m_hint.grid(row=2, column=0, sticky="new", padx=16, pady=(6, 0))
         for w in (self.host, self.mir_ph):
             w.bind("<Button-3>", lambda e: self.mirror_context(e.x_root, e.y_root))
+        self.on_theme(self.mirror_retheme)
 
         # barra de botões em grelha (não corta: 6 colunas fixas)
         tb = ctk.CTkFrame(self.mcol, fg_color="transparent")
@@ -155,6 +156,15 @@ class MirrorMixin:
             self.thumb_lbl.configure(image=self._thumb)
         self.bind("<Configure>", self._on_root_configure, add="+")
         self.bind("<Configure>", self.on_root_moved, add="+")
+
+    def mirror_retheme(self):
+        try:
+            self.host.configure(bg=th.pick(th.MIRROR_BG))
+            self.mir_ph.configure(bg=th.pick(th.MIRROR_BG), fg=th.pick(th.MUTED))
+            if hasattr(self, "cap_canvas"):
+                self.cap_canvas.configure(bg=th.pick(th.MIRROR_BG))
+        except tk.TclError:
+            pass
 
     def _on_root_configure(self, e):
         if e.widget is not self or not hasattr(self, "mcol"):

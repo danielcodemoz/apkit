@@ -62,6 +62,32 @@ TABS = [("device", "nav.device", "device"), ("apps", "nav.apps", "apps"), ("erro
 MIN_W, MIN_H = 880, 560
 
 
+_MEMO = {"on": False}
+
+
+def _install_draw_memo():
+    """Durante a troca de tema a geometria dos widgets não muda: poupa-se o recálculo das formas arredondadas
+    (metade do custo de redesenhar) e só se repintam as cores."""
+    from customtkinter.windows.widgets.core_rendering.draw_engine import DrawEngine
+
+    if getattr(DrawEngine, "_apk_memo", False):
+        return
+    orig = DrawEngine.draw_rounded_rect_with_border
+
+    def memo(self, *a, **kw):
+        if _MEMO["on"] and not kw and getattr(self, "_apk_args", None) == a:
+            return False
+        r = orig(self, *a, **kw)
+        self._apk_args = a if not kw else None
+        return r
+
+    DrawEngine.draw_rounded_rect_with_border = memo
+    DrawEngine._apk_memo = True
+
+
+_install_draw_memo()
+
+
 class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, SettingsMixin, _Root):
     def __init__(self):
         super().__init__()
@@ -102,6 +128,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.pages: dict[str, ctk.CTkFrame] = {}
         self._toast_job = None
         self._building = False
+        self._theme_gen, self._page_gen, self._theme_hooks = 0, {}, []
         self._alert_title = False
         self._prebuild: list[str] = []
 
@@ -141,8 +168,18 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             self.pages[pid] = f
             f._align_page = True  # type: ignore[attr-defined]  # layout_check: blocos com a mesma margem
             getattr(self, "build_page_" + pid)(f)
+            self._page_gen[pid] = self._theme_gen
             log.info("página %s construída em %.0f ms", pid, (time.perf_counter() - t0) * 1000)
         return self.pages[pid]
+
+    def _recolor_page(self, pid, pg):
+        pg.configure(fg_color=th.BG)
+        _MEMO["on"] = True
+        try:
+            self._recolor(pg)
+        finally:
+            _MEMO["on"] = False
+        self._page_gen[pid] = self._theme_gen
 
     def _wait_splash(self):
         sp = self._splash
@@ -303,13 +340,15 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self._building = True
         try:
             self.close_popups()
+            self._theme_hooks = []
+            self._page_gen = {}
             for w in self.winfo_children():
                 if w is getattr(self, "_splash", None):
                     continue
                 if isinstance(w, (ctk.CTkToplevel,)) or w.winfo_class() == "Toplevel":
                     continue
                 w.destroy()
-            icons.clear_cache()
+            icons.refresh()
             self.configure(fg_color=th.BG)
             self.pages = {}
             self.columnconfigure(0, weight=1)
@@ -401,7 +440,10 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             return
         for f in self.pages.values():
             f.grid_forget()
-        self.ensure_page(pid).grid(row=0, column=0, sticky="nsew")
+        pg = self.ensure_page(pid)
+        if self._page_gen.get(pid, 0) != self._theme_gen and pid in self.pages:  # página construída com outro tema
+            self._recolor_page(pid, pg)
+        pg.grid(row=0, column=0, sticky="nsew")
         self.page = pid
         if pid != "settings":
             self.cfg.last_tab = pid
@@ -433,6 +475,105 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
         self.render_device()
         self.render_mirror_state()
         self.render_log_header()
+
+    # ------------------------------------------------------------------ troca de tema sem reconstruir
+    def on_theme(self, fn):
+        """Regista uma função que repinta widgets «nativos» (tk/ttk, imagens) quando o tema muda."""
+        self._theme_hooks.append(fn)
+
+    def retheme(self, name: str, accent: str = "") -> float:
+        """Aplica um tema/acento NO MESMO SÍTIO: as cores dos widgets são objectos vivos (theme.Col), por isso basta
+        alterá-los, repintar os ícones e mandar cada widget visível redesenhar-se, num único passo e sem reconstruir
+        a interface. As páginas escondidas ficam «velhas» e repintam-se quando forem abertas. Devolve os ms gastos."""
+        t0 = time.perf_counter()
+        self.close_popups()
+        _install_draw_memo()
+        flip = th.base_mode() != th.THEMES[th.resolve(name)]["base"]
+        th.apply(name, accent, set_mode=False)
+        icons.refresh()
+        self._theme_gen += 1
+        try:
+            self.configure(fg_color=th.BG)
+            if flip:  # o customtkinter só precisa de saber da mudança claro/escuro para as cores que não definimos
+                self._silent_mode(th.base_mode())
+            cur = self.pages.get(self.page)
+            skip = {id(f) for pid, f in self.pages.items() if pid != self.page}
+            _MEMO["on"] = True
+            try:
+                self._recolor(self, skip)
+            finally:
+                _MEMO["on"] = False
+            self._page_gen = {self.page: self._theme_gen}
+            for fn in list(self._theme_hooks):
+                try:
+                    fn()
+                except Exception:
+                    log.exception("tema: repintar")
+            del cur
+        except tk.TclError:
+            log.exception("tema")
+        ms = (time.perf_counter() - t0) * 1000
+        log.info("tema %s aplicado em %.0f ms", name, ms)
+        return ms
+
+    @staticmethod
+    def _silent_mode(mode: str):
+        """Muda o modo claro/escuro do customtkinter sem o deixar redesenhar os ~800 widgets (já os redesenhamos nós,
+        só os visíveis). Os widgets só ficam a saber o novo índice; as janelas (barra de título) são avisadas a sério."""
+        from customtkinter.windows.widgets.appearance_mode import AppearanceModeTracker as tr
+        from customtkinter.windows.widgets.appearance_mode.appearance_mode_base_class import CTkAppearanceModeBaseClass as base
+
+        cbs = list(tr.callback_list)
+        tr.callback_list[:] = []
+        try:
+            ctk.set_appearance_mode(mode)
+        finally:
+            tr.callback_list[:] = cbs
+        for cb in cbs:
+            owner = getattr(cb, "__self__", None)
+            try:
+                if isinstance(owner, (tk.Tk, tk.Toplevel)):
+                    cb(mode.capitalize())
+                elif owner is not None:
+                    base._set_appearance_mode(owner, mode)
+            except Exception:
+                pass
+
+    _LEAF_REDRAW = ("CTkButton", "CTkLabel", "CTkEntry", "CTkSwitch", "CTkSegmentedButton", "CTkOptionMenu", "CTkComboBox",
+                    "CTkTextbox", "CTkProgressBar", "CTkScrollbar", "CTkCheckBox", "CTkRadioButton", "CTkSlider")
+
+    def _recolor(self, w, skip=frozenset()):
+        for c in w.winfo_children():
+            if id(c) in skip:
+                continue
+            fn = getattr(c, "retheme", None)
+            cn = type(c).__name__
+            if fn is not None:
+                fn()
+            elif cn == "CTkScrollableFrame":
+                col = c._parent_frame.cget("fg_color")
+                col = c._parent_frame.cget("bg_color") if col == "transparent" else col
+                bgc = c._apply_appearance_mode(col)
+                tk.Frame.configure(c, bg=bgc)
+                c._parent_canvas.configure(bg=bgc)
+                c._parent_frame._draw()
+                c._scrollbar._draw()
+                self._recolor(c, skip)
+            elif isinstance(c, ctk.windows.widgets.core_widget_classes.CTkBaseClass):
+                try:
+                    if cn in ("CTkOptionMenu", "CTkComboBox"):
+                        dm = c._dropdown_menu
+                        dm.configure(fg_color=dm.cget("fg_color"), hover_color=dm.cget("hover_color"), text_color=dm.cget("text_color"))
+                        c._draw()
+                    else:
+                        c._draw()
+                except Exception:
+                    log.exception("tema: %s", cn)
+                if isinstance(c, (ctk.CTkFrame, ctk.CTkTabview, ctk.CTkToplevel)):
+                    self._recolor(c, skip)
+                continue
+            if isinstance(c, (tk.Toplevel,)) or c.winfo_children():
+                self._recolor(c, skip)
 
     def rebuild_ui(self, page: str | None = None):
         """Reconstrói a interface (mudança de tema/acento/idioma) sem perder o estado."""

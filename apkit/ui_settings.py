@@ -111,6 +111,8 @@ class SettingsMixin:
         grid = ctk.CTkFrame(b, fg_color="transparent")
         grid.pack(fill="x")
         names = th.THEME_NAMES
+        self._tiles: dict = {}
+        self._swatches: dict = {}
         cols = 4
         for i, name in enumerate(names):
             grid.columnconfigure(i % cols, weight=1, uniform="t")
@@ -127,8 +129,11 @@ class SettingsMixin:
                                text_color="#FFFFFF", border_width=3 if sel else 0, border_color=th.TEXT, font=F(13, "bold"),
                                command=lambda n=name: self.choose_accent(n))
             sw.pack(side="left", padx=4)
+            self._swatches[name] = sw
             tip(sw, T("acc." + name))
-        label(ar, T("set.accent_note", theme=self.theme_label(self.cfg.theme)), 11, color=th.FAINT).pack(side="left", padx=12)
+        self._accent_note = label(ar, T("set.accent_note", theme=self.theme_label(self.cfg.theme)), 11, color=th.FAINT)
+        self._accent_note.pack(side="left", padx=12)
+        self.on_theme(self.settings_retheme)
         lg = ctk.CTkFrame(b, fg_color="transparent")
         lg.pack(fill="x", pady=(12, 0))
         label(lg, T("set.language"), 13).pack(side="left", padx=(0, 12))
@@ -162,12 +167,45 @@ class SettingsMixin:
         cv.bind("<Configure>", paint)
         row = ctk.CTkFrame(inner, fg_color="transparent")
         row.pack(fill="x", padx=10, pady=(0, 8))
-        label(row, self.theme_label(name), 13, "bold" if sel else "normal").pack(side="left")
+        nl = label(row, self.theme_label(name), 13, "bold" if sel else "normal")
+        nl.pack(side="left")
+        chk = ctk.CTkLabel(row, text="", image=icons.icon("check", "accent", 16))
         if sel:
-            ctk.CTkLabel(row, text="", image=icons.icon("check", "accent", 16)).pack(side="right")
+            chk.pack(side="right")
+        self._tiles[name] = dict(outer=outer, inner=inner, name=nl, check=chk, paint=paint, cv=cv)
         for w in (outer, inner, cv, row) + tuple(row.winfo_children()):
             w.bind("<Button-1>", lambda e, n=name: self.choose_theme(n))
         return outer
+
+    def settings_retheme(self):
+        """Tema/acento novo: marca o mosaico escolhido e a cor escolhida, e repinta as pré-visualizações (no mesmo sítio)."""
+        cur = self.cfg.theme
+        for name, t in getattr(self, "_tiles", {}).items():
+            try:
+                sel = name == cur
+                t["outer"].configure(fg_color=th.accent() if sel else th.BORDER)
+                t["inner"].pack_configure(padx=2 if sel else 1, pady=2 if sel else 1)
+                t["name"].configure(font=F(13, "bold" if sel else "normal"))
+                if sel:
+                    t["check"].pack(side="right")
+                else:
+                    t["check"].pack_forget()
+                t["cv"].configure(bg=th.pick(th.SURFACE))
+                t["paint"]()
+            except tk.TclError:
+                pass
+        try:
+            self._accent_note.configure(text=T("set.accent_note", theme=self.theme_label(cur)))
+        except (AttributeError, tk.TclError):
+            pass
+        acc = th.accent_name()
+        for name, sw in getattr(self, "_swatches", {}).items():
+            try:
+                sel = name == acc
+                sw.configure(text="✓" if sel else "", border_width=3 if sel else 0, fg_color=th.accent_swatch(name),
+                             hover_color=th.accent_swatch(name))
+            except tk.TclError:
+                pass
 
     def _draw_preview(self, cv: tk.Canvas, c: dict, x0: int, x1: int):
         """Mini janela com as cores do tema (barra de abas, cartão, botão do acento, linhas de registo)."""
@@ -193,15 +231,13 @@ class SettingsMixin:
             return
         self.cfg.theme = name
         self.save_cfg()
-        th.apply(name, self.cfg.accent_for(name))
-        self.rebuild_ui("settings")
+        self.retheme(name, self.cfg.accent_for(name))
         self.toast(T("msg.theme_applied", name=self.theme_label(name)), "ok", 3)
 
     def choose_accent(self, acc: str):
         self.cfg.set_accent(self.cfg.theme, acc)
         self.save_cfg()
-        th.apply(self.cfg.theme, acc)
-        self.rebuild_ui("settings")
+        self.retheme(self.cfg.theme, acc)
 
     def choose_lang(self, value: str):
         lang = "pt" if value == "Português" else "en"

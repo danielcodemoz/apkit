@@ -17,7 +17,8 @@ _cache: dict = {}
 
 
 def clear_cache() -> None:
-    _cache.clear()
+    """Mantida por compatibilidade: os ícones vivos são repintados por refresh(), não esquecidos."""
+    refresh()
 
 
 def _color(role: str) -> str:
@@ -311,27 +312,58 @@ def _draw(name: str, p: _P) -> None:
         p.rect(5, 5, 19, 19, 3)
 
 
-def pil_icon(name: str, color: str = "text", size: int = 18) -> Image.Image:
-    col = _color(color)
-    key = (name, col, size)
-    im = _cache.get(("pil",) + key)
-    if im is None:
-        p = _P(size, col)
+_masks: dict = {}
+
+
+def _mask(name: str, size: int) -> Image.Image:
+    """Forma do ícone (canal alfa), desenhada uma só vez: mudar de cor/tema é só pintar de novo (microsegundos)."""
+    m = _masks.get((name, size))
+    if m is None:
+        p = _P(size, "#FFFFFF")
         _draw(name, p)
-        im = p.done(size)
-        _cache[("pil",) + key] = im
+        m = p.done(size).getchannel("A")
+        _masks[(name, size)] = m
+    return m
+
+
+def pil_icon(name: str, color: str = "text", size: int = 18) -> Image.Image:
+    m = _mask(name, size)
+    im = Image.new("RGBA", m.size, _color(color))
+    im.putalpha(m)
     return im
 
 
 def icon(name: str, color: str = "text", size: int = 18) -> ctk.CTkImage:
-    col = _color(color)
-    key = (name, col, size)
+    """CTkImage «vivo»: guarda-se por (nome, papel da cor, tamanho) e `refresh()` repinta-o na cor do tema novo,
+    o que actualiza de imediato todos os botões que o usam (sem reconstruir nada)."""
+    key = (name, color, size)
     img = _cache.get(key)
     if img is None:
         im = pil_icon(name, color, size * 2)  # nítido em ecrãs de alta densidade
         img = ctk.CTkImage(light_image=im, dark_image=im, size=(size, size))
         _cache[key] = img
     return img
+
+
+def refresh() -> int:
+    """Repinta todos os ícones já criados com as cores do tema actual. Devolve quantos."""
+    n = 0
+    for (name, role, size), img in list(_cache.items()):
+        if role.startswith("#"):
+            continue
+        im = pil_icon(name, role, size * 2)
+        img._light_image = img._dark_image = im  # (CTkImage.configure pararia no primeiro botão já destruído)
+        img._scaled_light_photo_images, img._scaled_dark_photo_images = {}, {}
+        for cb in list(img._configure_callback_list):
+            try:
+                cb()
+            except Exception:  # widget destruído: deixa de ser avisado
+                try:
+                    img._configure_callback_list.remove(cb)
+                except ValueError:
+                    pass
+        n += 1
+    return n
 
 
 ALL_ICONS = [

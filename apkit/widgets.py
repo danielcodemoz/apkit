@@ -371,6 +371,10 @@ class Sparkline(tk.Canvas):
         self.W, self.H = e.width, e.height
         self.redraw()
 
+    def retheme(self):
+        self.configure(bg=th.pick(th.SURFACE2))
+        self.redraw()
+
     def push(self, v: float | None, keep: int = 60) -> None:
         self.values.append(v if v is not None else 0.0)
         del self.values[:-keep]
