@@ -197,7 +197,7 @@ class SettingsMixin:
             chk.pack(side="right")
         self._tiles[name] = dict(outer=outer, inner=inner, name=nl, check=chk, paint=paint, cv=cv)
         for w in (outer, inner, cv, row) + tuple(row.winfo_children()):
-            w.bind("<Button-1>", lambda e, n=name: self.choose_theme(n))
+            w.bind("<Button-1>", lambda e=None, n=name: self.choose_theme(n))
         return outer
 
     def settings_retheme(self):
