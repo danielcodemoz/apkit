@@ -194,7 +194,7 @@ INSTALL_ERRORS: dict[str, dict[str, str]] = {
               "Then retry and tap Install if a prompt appears on the phone.",
     },
     "INSTALL_FAILED_UPDATE_INCOMPATIBLE": {
-        "pt": "A versão no telemóvel foi assinada com outra chave, por isso não pode ser actualizada por cima.",
+        "pt": "A versão que está no telemóvel foi assinada com outra chave (INSTALL_FAILED_UPDATE_INCOMPATIBLE), por isso o APK não pode ser instalado por cima dela.",
         "en": "The version on the phone was signed with a different key, so it cannot be updated in place.",
     },
     "INSTALL_FAILED_VERSION_DOWNGRADE": {

@@ -11,7 +11,7 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-from . import bundle, config as cfgmod, dialogs, exports, icons, parsers, paths
+from . import bundle, config as cfgmod, dialogs, exports, icons, installcheck, parsers, paths
 from . import theme as th
 from .adbclient import AdbError
 from .axml import ApkError, read_apk
@@ -606,23 +606,114 @@ class AppsMixin:
         return info, res
 
     def install_many(self, files: list[str]):
-        """Instala um ou vários ficheiros, um a seguir ao outro."""
+        """Entrada do utilizador (botão da linha, arrastar e largar, escolher ficheiros): primeiro verifica o que já está no
+        telemóvel (uma só verificação para todos os ficheiros) e só depois instala."""
         if not self.need_device():
             return
         files = [f for f in files if f]
-        if len(files) == 1:
-            return self.install_apk(files[0])
-        self.toast(T("msg.batch_start", n=len(files)), "info", 8)
+        if not files:
+            return
         dg = bool(self.dg_var.get()) if hasattr(self, "dg_var") else self.cfg.allow_downgrade
+        abil = self.dev_info.get("abilist")
+        self.activity_start("check", T("inst.checking"))
+
+        def work():
+            return installcheck.inspect(files, abil, lambda pkg: self.adb.package_info(pkg))
+
+        def done(items):
+            self.activity_end("check")
+            if isinstance(items, Exception):
+                self.result(False, str(items)[:140])
+                self.dialog(T("dlg.error"), str(items))
+                return
+            self.install_decide(items, dg)
+
+        self.bg(work, done)
+
+    # -- decisão: já instalada / actualizar / downgrade ----------------------------------------
+    def inst_line(self, it) -> str:
+        n = it.title
+        if it.kind == "new":
+            return T("inst.l_new", name=n, v=it.apk_ver)
+        if it.kind == "same":
+            return T("inst.l_same", name=n, v=it.inst_ver)
+        if it.kind == "upgrade":
+            return T("inst.l_up", name=n, old=it.inst_ver, new=it.apk_ver)
+        if it.kind == "downgrade":
+            return T("inst.l_down", name=n, old=it.inst_ver, new=it.apk_ver)
+        return T("inst.l_err", name=it.name, why=(it.error or "?").splitlines()[0][:100])
+
+    def ask_single_install(self, it, dg: bool):
+        """Devolve None (cancelar) ou (downgrade, desinstalar_primeiro)."""
+        if it.kind == "new":
+            return (dg, False)
+        if it.kind == "upgrade":
+            r = self.dialog(T("inst.t_up"), T("inst.m_up", name=it.title, old=it.inst_ver, new=it.apk_ver),
+                            [("go", T("inst.b_install"), "primary"), ("no", T("btn.cancel"), "ghost")])
+            return (dg, False) if r == "go" else None
+        if it.kind == "same":
+            r = self.dialog(T("inst.t_same"), T("inst.m_same", name=it.title, v=it.inst_ver),
+                            [("re", T("inst.b_reinstall"), "primary"), ("un", T("inst.b_uninstall_install"), "danger"),
+                             ("no", T("btn.cancel"), "ghost")], stack=True)
+            return {"re": (dg, False), "un": (dg, True)}.get(r)
+        r = self.dialog(T("inst.t_down"), T("inst.m_down", name=it.title, old=it.inst_ver, new=it.apk_ver),
+                        [("dg", T("inst.b_downgrade"), "primary"), ("un", T("inst.b_uninstall_install"), "danger"),
+                         ("no", T("btn.cancel"), "ghost")], stack=True)
+        return {"dg": (True, False), "un": (dg, True)}.get(r)
+
+    def install_decide(self, items, dg: bool):
+        bad = [i for i in items if i.kind == "error"]
+        good = [i for i in items if i.kind != "error"]
+        if not good:
+            self.result(False, T("msg.install_failed_short", name=bad[0].name, why=bad[0].error.splitlines()[0][:100] if bad else "?"))
+            self.dialog(T("dlg.error"), T("dlg.bad_apk", err="\n".join("%s: %s" % (i.name, i.error) for i in bad)))
+            return
+        if len(items) == 1:
+            it = items[0]
+            ch = self.ask_single_install(it, dg)
+            if ch is None:
+                self.toast(T("inst.cancelled"), "info", 3)
+                return
+            return self.install_apk(it.path, downgrade=ch[0], uninstall_first=ch[1])
+        # vários ficheiros: um único resumo
+        entries = [(i.path, dg or i.kind == "downgrade", False) for i in good]
+        if installcheck.needs_prompt(items) or bad:
+            lines = [self.inst_line(i) for i in items]
+            n_same = sum(1 for i in good if i.kind == "same")
+            n_down = sum(1 for i in good if i.kind == "downgrade")
+            msg = T("inst.batch_m", n=len(items)) + "\n\n" + "\n".join(lines)
+            if n_down:
+                msg += "\n\n" + T("inst.batch_down", n=n_down)
+            btns = [("all", T("inst.b_all"), "primary")]
+            if n_same:
+                btns.append(("skip", T("inst.b_skip_same", n=n_same), "secondary"))
+            btns.append(("no", T("btn.cancel"), "ghost"))
+            r = self.dialog(T("inst.t_batch"), msg, btns, stack=True, width=640)
+            if r == "no":
+                self.toast(T("inst.cancelled"), "info", 3)
+                return
+            if r == "skip":
+                entries = [(i.path, dg or i.kind == "downgrade", False) for i in good if i.kind != "same"]
+                if not entries:
+                    return
+        self._install_batch(entries, [i for i in items if i.kind == "error"])
+
+    def _install_batch(self, entries: list, pre_errors: list | None = None):
+        """entries = [(caminho, downgrade, desinstalar_primeiro)], instalados um a seguir ao outro (thread) e um só resumo."""
+        pre_errors = pre_errors or []
+        if len(entries) == 1 and not pre_errors:
+            path, dgf, un = entries[0]
+            return self.install_apk(path, downgrade=dgf, uninstall_first=un)
+        self.toast(T("msg.batch_start", n=len(entries)), "info", 8)
         self.busy["__batch"] = "x"
-        self.activity_start("batch", T("msg.batch_start", n=len(files)))
+        self.activity_start("batch", T("msg.batch_start", n=len(entries)))
 
         def work():
             out = []
-            for i, f in enumerate(files, 1):
-                self.post(lambda i=i, f=f: self.activity_start("batch", T("msg.batch_prog", i=i, n=len(files), name=Path(f).name)))
-                info, res = self._install_work(f, dg)
-                out.append((f, info, res))
+            for i, (f, dgf, un) in enumerate(entries, 1):
+                self.post(lambda i=i, f=f: self.activity_start("batch", T("msg.batch_prog", i=i, n=len(entries), name=Path(f).name)))
+                info, res = self._install_work(f, dgf, uninstall_first=un)
+                out.append((f, info, res, un))
             return out
 
         def done(results):
@@ -632,8 +723,10 @@ class AppsMixin:
                 self.result(False, str(results)[:140])
                 self.dialog(T("dlg.error"), str(results))
                 return
-            lines, okc = [], 0
-            for f, info, res in results:
+            lines, okc, incompat = [], 0, []
+            for it in pre_errors:
+                lines.append("✗ %s — %s" % (it.name, (it.error or "?").splitlines()[0][:100]))
+            for f, info, res, un in results:
                 name = Path(f).name
                 if info is None:
                     lines.append("✗ %s — %s" % (name, res))
@@ -644,13 +737,22 @@ class AppsMixin:
                         self.add_entry(cfgmod.AppEntry(info.label or info.package.split(".")[-1].title(), info.package, f))
                 else:
                     code = getattr(res, "code", "") or "?"
+                    if code == "INSTALL_FAILED_UPDATE_INCOMPATIBLE" and not un:
+                        incompat.append((f, info))
                     lines.append("✗ %s — %s" % (name, install_error_text(code).split(".")[0] or code))
             self.after_action()
-            for f, info, res in results:
+            for f, info, res, un in results:
                 if info is not None and getattr(res, "ok", False):
                     self.refresh_pkg(info.package)
-            self.result(okc == len(results), T("msg.batch_done", ok=okc, n=len(results)))
-            self.dialog(T("dlg.batch_title"), T("msg.batch_done", ok=okc, n=len(results)) + "\n\n" + "\n".join(lines))
+            total = len(results) + len(pre_errors)
+            self.result(okc == total, T("msg.batch_done", ok=okc, n=total))
+            self.dialog(T("dlg.batch_title"), T("msg.batch_done", ok=okc, n=total) + "\n\n" + "\n".join(lines))
+            if incompat:  # assinatura diferente: uma única pergunta para todas
+                names = "\n".join("• " + (i.label or i.package if i else Path(f).name) for f, i in incompat)
+                r = self.dialog(T("inst.t_sig"), T("inst.m_sig_batch", n=len(incompat)) + "\n\n" + names,
+                                [("yes", T("btn.uninstall_install"), "danger"), ("no", T("btn.cancel"), "ghost")])
+                if r == "yes":
+                    self._install_batch([(f, True if self.cfg.allow_downgrade else False, True) for f, i in incompat])
 
         self.bg(work, done)
 

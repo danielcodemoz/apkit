@@ -330,8 +330,8 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, MirrorMixin, Settings
             self.after_cancel(self._toast_job)
         self._toast_job = self.after(int(seconds * 1000), lambda: self.msg.configure(text=""))
 
-    def dialog(self, title, msg, buttons=None):
-        return dialogs.ask(self, title, msg, buttons or [("ok", T("btn.ok"), "primary")])
+    def dialog(self, title, msg, buttons=None, stack: bool = False, width: int = 520):
+        return dialogs.ask(self, title, msg, buttons or [("ok", T("btn.ok"), "primary")], width=width, stack=stack)
 
     def need_device(self) -> bool:
         if not self.device_ready:
