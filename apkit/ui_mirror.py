@@ -182,6 +182,7 @@ class MirrorMixin:
         self.e_detail = label(e, "", 13, color=th.MUTED, justify="center")
         self.e_detail.grid(row=3, column=0, padx=12, pady=(4, 12))
         self.e_open = btn(e, T("mir.retry"), self.toggle_mirror, "primary", "phone", height=th.H_LG, size=15, icon_size=20)
+        self.e_open.configure(width=40)  # estica até à largura da moldura (sticky ew); sem largura mínima própria
         self.e_open.grid(row=4, column=0, padx=16, sticky="ew")
         self.e_diag = btn(e, T("diag.button"), self.export_diagnostic, "ghost", "bug", height=th.H_SM, size=12)
         self.e_diag.grid(row=5, column=0, pady=(8, 0))

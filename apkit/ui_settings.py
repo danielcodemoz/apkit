@@ -134,6 +134,14 @@ class SettingsMixin:
         self._accent_note = label(b, T("set.accent_note", theme=self.theme_label(self.cfg.theme)), 12, color=th.FAINT,
                                   wraplength=420, justify="left")
         self._accent_note.pack(anchor="w", pady=(6, 0))
+
+        def fit_note(e, lb=self._accent_note):
+            try:
+                lb.configure(wraplength=max(int(e.width / self.tk_scale()) - 8, 120))
+            except tk.TclError:
+                pass
+
+        b.bind("<Configure>", fit_note, add="+")
         self.on_theme(self.settings_retheme)
         lg = ctk.CTkFrame(b, fg_color="transparent")
         lg.pack(fill="x", pady=(12, 0))
@@ -170,6 +178,15 @@ class SettingsMixin:
         row.pack(fill="x", padx=10, pady=(0, 8))
         nl = label(row, self.theme_label(name), 13, "bold" if sel else "normal")
         nl.pack(side="left")
+        nl.configure(justify="left")
+
+        def fit_name(e, nl=nl):  # só quebra a linha quando o mosaico é estreito (nada cortado)
+            try:
+                nl.configure(wraplength=max(int(e.width / self.tk_scale()) - 30, 60))
+            except tk.TclError:
+                pass
+
+        row.bind("<Configure>", fit_name, add="+")
         chk = ctk.CTkLabel(row, text="", image=icons.icon("check", "accent", 16))
         if sel:
             chk.pack(side="right")
