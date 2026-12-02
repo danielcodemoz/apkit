@@ -45,6 +45,7 @@ threading.Thread(target=reader, daemon=True).start()
 print("READY", flush=True)
 ev = ctypes.create_string_buffer(128)
 last = (0, 0)
+seen: set = set()
 t_end = time.time() + 90
 col = 0
 while time.time() < t_end:
@@ -58,8 +59,11 @@ while time.time() < t_end:
             print("DOWN %d %d" % (x, y), flush=True)
         elif t == 0x300:
             print("KEY", flush=True)
-        elif t == 0x207 or t == 0x206:
-            pass
+        elif t == 0x400:
+            print("MOVE", flush=True)
+        elif t not in seen:
+            seen.add(t)
+            print("EVT %#x" % t, flush=True)
     w, h = ctypes.c_int(), ctypes.c_int()
     sdl.SDL_GetWindowSize(win, ctypes.byref(w), ctypes.byref(h))
     if (w.value, h.value) != last:

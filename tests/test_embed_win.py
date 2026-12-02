@@ -151,7 +151,7 @@ def test_sdl3_window_is_embedded_resized_follows_rotation_and_gets_mouse():
         x = host.winfo_rootx() + 120
         y = host.winfo_rooty() + 250
         u = ctypes.windll.user32
-        u.SetCursorPos(x, y)
+        ok_set = u.SetCursorPos(x, y)
         _pump(root, 0.2)
         cur = w32.cursor_pos()
         under = w32.window_at(*cur)
@@ -162,12 +162,18 @@ def test_sdl3_window_is_embedded_resized_follows_rotation_and_gets_mouse():
             down = d.wait_for("DOWN", 4, n0)
         except AssertionError:
             # o runner do CI pode não ter entrada de rato real: entrega o clique como mensagem à janela filha
-            diag = "cursor=%s esperado=%s janela_sob_cursor=%#x hwnd=%#x" % (cur, (x, y), under, sess.hwnd)
+            diag = "SetCursorPos=%s cursor=%s esperado=%s janela_sob_cursor=%#x hwnd=%#x foreground=%#x eventos=%s" % (
+                ok_set, cur, (x, y), under, sess.hwnd, u.GetForegroundWindow() or 0, d.lines)
             how = "WM_LBUTTONDOWN (%s)" % diag
             lp = (250 & 0xFFFF) << 16 | (120 & 0xFFFF)
+            u.PostMessageW(ctypes.c_void_p(sess.hwnd), 0x0200, 0, lp)  # WM_MOUSEMOVE
+            _pump(root, 0.3)
             u.PostMessageW(ctypes.c_void_p(sess.hwnd), 0x0201, 1, lp)
             u.PostMessageW(ctypes.c_void_p(sess.hwnd), 0x0202, 0, lp)
-            down = d.wait_for("DOWN", 8, n0)
+            try:
+                down = d.wait_for("DOWN", 8, n0)
+            except AssertionError as ex:
+                raise AssertionError("%s || %s" % (ex, diag))
         print("clique recebido pelo SDL3 via", how, down)
         px, py = (int(v) for v in down.split()[1:3])
         assert abs(px - 120) <= 3 and abs(py - 250) <= 3, (how, down)
