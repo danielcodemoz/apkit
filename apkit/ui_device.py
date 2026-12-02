@@ -12,7 +12,7 @@ import customtkinter as ctk
 from . import dialogs, exports, icons, macros, parsers, paths
 from . import theme as th
 from .i18n import T
-from .widgets import F, Sparkline, btn, card, chip, entry, label, option, popup_below, separator, switch, tip
+from .widgets import F, Flow, Sparkline, btn, card, chip, entry, label, option, popup_below, separator, switch, tip
 
 log = logging.getLogger("apkit")
 
@@ -135,13 +135,12 @@ class DeviceMixin:
         self.dens_var = tk.StringVar(value="100%")
         option(r2, DENSITY_PCT, self.dens_var, command=self.on_density, width=100).pack(side="left")
         label(b4, T("tests.presets"), 12, "bold", th.FAINT).pack(anchor="w", pady=(10, 4))
-        pr = ctk.CTkFrame(b4, fg_color="transparent")
+        pr = Flow(b4)
         pr.pack(fill="x")
         for i, (key, ic) in enumerate((("preset.default", "undo"), ("preset.access", "eye"), ("preset.small", "phone"),
                                        ("preset.dark_big", "moon"), ("preset.mobile", "signal"), ("preset.offline", "plane"))):
             b = btn(pr, T(key), lambda k=key: self.apply_preset(k), "secondary", ic, height=30, size=12)
-            b.grid(row=i // 2, column=i % 2, sticky="ew", padx=3, pady=3)
-        pr.columnconfigure((0, 1), weight=1)
+            pr.add(b)
         label(b4, T("tests.net_note"), 11, color=th.FAINT, wraplength=380, justify="left").pack(anchor="w", pady=(8, 0))
 
         # --- abrir link
@@ -458,6 +457,9 @@ class DeviceMixin:
     def term_write(self, text: str):
         self.term_out.configure(state="normal")
         self.term_out.insert("end", text.rstrip("\n") + "\n")
+        n = int(float(self.term_out.index("end-1c").split(".")[0]))
+        if n > 2000:  # o terminal não pode crescer para sempre
+            self.term_out.delete("1.0", "%d.0" % (n - 1500))
         self.term_out.see("end")
         self.term_out.configure(state="disabled")
 
@@ -481,6 +483,7 @@ class DeviceMixin:
         if not self.need_device():
             return
         self.term_hist.append(cmd)
+        del self.term_hist[:-200]
         self.term_pos = len(self.term_hist)
         self.term_in.delete(0, "end")
         self.term_write("$ " + cmd)

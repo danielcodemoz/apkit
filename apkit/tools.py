@@ -78,29 +78,78 @@ def scrcpy_meta() -> dict:
     return {"name": "scrcpy", "version": "?", "homepage": "https://github.com/Genymobile/scrcpy"}
 
 
+PREFER = "system"  # "system": PATH/WinGet primeiro (como na v0.1); "bundled": os incluídos no APKit primeiro
+
+
+def set_prefer(mode: str) -> None:
+    global PREFER
+    PREFER = "bundled" if mode == "bundled" else "system"
+    _cache.clear()
+
+
+def _system_tool(name: str) -> str | None:
+    found = shutil.which(name)
+    if found:
+        return found
+    for c in _candidates(name):
+        if os.path.isfile(c):
+            return c
+    return None
+
+
+def _bundled_tool(name: str) -> str | None:
+    b = bundle_dir()
+    if b:
+        cand = b / (name + (".exe" if os.name == "nt" else ""))
+        if cand.is_file():
+            return str(cand)
+    return None
+
+
 def find_tool(name: str, refresh: bool = False) -> str | None:
-    """Procura primeiro no PATH, depois na pasta do WinGet e em sítios comuns."""
+    """Env APKIT_<NOME>; depois (por omissão) o PATH/WinGet, como na v0.1, e só então os incluídos no zip."""
     if not refresh and name in _cache and _cache[name]:
         return _cache[name]
     found: str | None = None
     env = os.environ.get("APKIT_" + name.upper())
     if env and os.path.isfile(env):
         found = env
-    if not found:  # 1.º o scrcpy/adb incluídos no APKit
-        b = bundle_dir()
-        if b:
-            cand = b / (name + (".exe" if os.name == "nt" else ""))
-            if cand.is_file():
-                found = str(cand)
     if not found:
-        found = shutil.which(name)
-    if not found:
-        for c in _candidates(name):
-            if os.path.isfile(c):
-                found = c
+        order = (_bundled_tool, _system_tool) if PREFER == "bundled" else (_system_tool, _bundled_tool)
+        for fn in order:
+            found = fn(name)
+            if found:
                 break
     _cache[name] = found
     return found
+
+
+def tool_source(path: str | None) -> str:
+    """'bundled' | 'system' | 'env' | '' (para mostrar nas Definições e no diagnóstico)."""
+    if not path:
+        return ""
+    b = bundle_dir()
+    if b and Path(path).parent == b:
+        return "bundled"
+    return "env" if os.environ.get("APKIT_ADB") == path or os.environ.get("APKIT_SCRCPY") == path else "system"
+
+
+_ver_cache: dict[str, str] = {}
+
+
+def scrcpy_version(refresh: bool = False) -> str:
+    """Versão do scrcpy em uso (ex.: '5.0.1'); '' se desconhecida."""
+    p = find_tool("scrcpy")
+    if not p:
+        return ""
+    if not refresh and p in _ver_cache:
+        return _ver_cache[p]
+    import re
+
+    r = run([p, "--version"], timeout=15)
+    m = re.search(r"scrcpy\s+v?(\d+(?:\.\d+)*)", r.text)
+    _ver_cache[p] = m.group(1) if m else ""
+    return _ver_cache[p]
 
 
 @dataclass
@@ -120,7 +169,7 @@ class Result:
         return (self.out + ("\n" + self.err if self.err.strip() else "")).strip()
 
 
-def run(args: list[str], timeout: float = 15.0) -> Result:
+def run(args: list[str], timeout: float = 15.0, env: dict | None = None) -> Result:
     """Corre um comando sem consola e sem bloquear para sempre."""
     try:
         p = subprocess.run(
@@ -130,6 +179,7 @@ def run(args: list[str], timeout: float = 15.0) -> Result:
             stderr=subprocess.PIPE,
             timeout=timeout,
             creationflags=popen_flags(),
+            env={**os.environ, **env} if env else None,
         )
     except FileNotFoundError:
         return Result(127, "", "not found", missing=True)

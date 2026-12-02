@@ -42,7 +42,7 @@ class AppCard(ctk.CTkFrame):
         self.star = ctk.CTkButton(self, text="", width=28, height=28, corner_radius=14, fg_color="transparent",
                                   hover_color=th.RAISED, command=lambda: app.toggle_fav(entry), border_width=0)
         self.star.grid(row=0, column=1, rowspan=2, padx=(0, 6))
-        mid = ctk.CTkFrame(self, fg_color="transparent")
+        mid = self.mid = ctk.CTkFrame(self, fg_color="transparent")
         mid.grid(row=0, column=2, rowspan=2, sticky="w", pady=12)
         self.name_lbl = label(mid, entry.name, 17, "bold")
         self.name_lbl.pack(anchor="w")
@@ -50,8 +50,9 @@ class AppCard(ctk.CTkFrame):
         self.pkg_lbl.pack(anchor="w")
         self.badges = ctk.CTkFrame(mid, fg_color="transparent")
         self.badges.pack(anchor="w", pady=(6, 0))
-        right = ctk.CTkFrame(self, fg_color="transparent")
+        right = self.right = ctk.CTkFrame(self, fg_color="transparent")
         right.grid(row=0, column=3, rowspan=2, padx=(8, 16), pady=12, sticky="e")
+        self._narrow = False
         self.v_phone = label(right, "", 12, color=th.MUTED, anchor="e")
         self.v_phone.pack(anchor="e")
         self.v_apk = label(right, "", 12, color=th.MUTED, anchor="e")
@@ -71,6 +72,28 @@ class AppCard(ctk.CTkFrame):
         tip(self.b_more, T("more.title"))
         self.bind_click(self)
         self.refresh()
+        self.bind("<Configure>", self._reflow, add="+")
+
+    def _reflow(self, _e=None):
+        """Cartão estreito: os botões passam para baixo do nome em vez de ficarem por cima dele."""
+        try:
+            need = 120 + self.mid.winfo_reqwidth() + self.right.winfo_reqwidth()
+            narrow = self.winfo_width() < need
+            if narrow == self._narrow:
+                return
+            self._narrow = narrow
+            if narrow:
+                self.mid.grid_configure(rowspan=1, pady=(12, 0))
+                self.right.grid_configure(row=1, column=2, columnspan=2, rowspan=1, sticky="w", padx=(0, 12), pady=(2, 12))
+                for w in (self.v_phone, self.v_apk):
+                    w.pack_configure(anchor="w")
+            else:
+                self.mid.grid_configure(rowspan=2, pady=12)
+                self.right.grid_configure(row=0, column=3, columnspan=1, rowspan=2, sticky="e", padx=(8, 16), pady=12)
+                for w in (self.v_phone, self.v_apk):
+                    w.pack_configure(anchor="e")
+        except Exception:
+            pass
 
     def bind_click(self, w):
         if isinstance(w, (ctk.CTkButton, ctk.CTkSwitch)):
@@ -365,6 +388,7 @@ class AppsMixin:
 
     def after_action(self):
         self._versions_due = 0
+        self._pids_due = 0
         self._wake.set()
 
     def _install_work(self, path: str, dg: bool, uninstall_first: bool = False):

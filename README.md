@@ -3,9 +3,10 @@
 **Testar apps Android no telemóvel real, sem linhas de comandos.** O APKit é uma aplicação portátil para Windows
 (`APKit.exe`, sem instalador e sem direitos de administrador) que usa o `adb` e o `scrcpy` por baixo. A janela abre
 **maximizada**, depois de um ecrã de arranque animado, com separadores em cima (**Dispositivo · Apps · Erros · Ficheiros**
-e a roda das **Definições**) e, à direita, o **ecrã do telemóvel incorporado** que podes mostrar ou ocultar.
+e a roda das **Definições**) e, à direita, a coluna do **ecrã do telemóvel** (botão «Abrir ecrã», estado visível e barra de botões)
+que podes mostrar ou ocultar. Por omissão o ecrã abre na **janela do scrcpy** (o caminho provado da v0.1); o modo incorporado é opcional/experimental.
 
-> v0.2.0 · [CHANGELOG](CHANGELOG.md) · scrcpy 5.0.1 (Genymobile, Apache-2.0) e adb vêm **incluídos** no zip.
+> v0.2.1 · [CHANGELOG](CHANGELOG.md) · scrcpy 5.0.1 (Genymobile, Apache-2.0) e adb vêm **incluídos** no zip.
 
 ## Como usar (português)
 
@@ -25,7 +26,8 @@ e a roda das **Definições**) e, à direita, o **ecrã do telemóvel incorporad
    modo avião, modo escuro, mostrar toques, manter acordado, rotação), testes de letra/densidade e predefinições, abrir link,
    escrever texto, macros de toques, terminal (`adb shell`), emparelhamento **Wi-Fi** e relatório de erros em ZIP.
 7. **Ficheiros:** navegador do armazenamento do telemóvel com enviar/guardar/apagar/nova pasta e arrastar e largar.
-8. **Ecrã do telemóvel (coluna da direita):** rato = toque (clique, arrastar, deslizar, toque longo, roda), **botão do meio =
+8. **Ecrã do telemóvel (coluna da direita):** «Abrir ecrã» abre o scrcpy na sua janela (se falhar, vês o motivo na coluna e podes
+   exportar o **Diagnóstico**); em Definições podes escolher «Incorporado (experimental)». Na janela do scrcpy: rato = toque (clique, arrastar, deslizar, toque longo, roda), **botão do meio =
    Início**, teclado e **área de transferência** sincronizados, largar `.apk` instala e outros ficheiros vão para `/sdcard/Download`.
    **Botão direito = menu** (Voltar, Início, Recentes, Captura, Gravar, Copiar ecrã, Rodar, Ligar/desligar ecrã, Bloquear,
    Notificações, Definições rápidas, Colar texto, Abrir link, Inspeccionar elemento, Copiar cor/coordenadas, Mostrar toques,
@@ -37,7 +39,7 @@ e a roda das **Definições**) e, à direita, o **ecrã do telemóvel incorporad
     Claro, Pastel, Azul-nocturno, Grafite, Sépia/Papel, Alto contraste) e cor de destaque por tema; idioma PT/EN; janela;
     opções do ecrã (resolução, bit rate, ecrã desligado, mostrar toques, áudio, abrir ao ligar, botão direito, método de
     gravação); pasta de saída; registo de erros; actualizações (opcional, desligado por omissão); repor predefinições; **Sobre**
-    (créditos e licenças do scrcpy).
+    (créditos e licenças do scrcpy); **Diagnóstico (ZIP)** com registos (`%APPDATA%\APKit\logs`), versões do adb/scrcpy e o último erro do scrcpy.
 
 ### Atalhos
 `Ctrl+1…4` separadores · `Ctrl+,` definições · `F5` actualizar · `Ctrl+M` mostrar/ocultar o ecrã · `Ctrl+Shift+S` captura ·
@@ -61,6 +63,7 @@ O zip traz `scrcpy/` (scrcpy 5.0.1 + adb + DLLs, **sem modificações**), `NOTIC
 O CI descarrega a versão fixada em `third_party/scrcpy.json` e **verifica o SHA-256**; nenhum binário está no repositório.
 
 ### O que ainda não foi testado num telemóvel/Windows real
+(v0.2.1: o caminho por omissão — scrcpy na própria janela — não usa nada disto; só o modo incorporado e as funções experimentais.)
 Foi tudo validado com testes unitários, um `adb`/`scrcpy` simulados e capturas em Xvfb; **falta confirmar no Windows e num
 OPPO com Android 16**: a incorporação do scrcpy (`SetParent`), o seguimento do tamanho e o ecrã inteiro com re-incorporação, a
 detecção do botão direito sobre a janela do scrcpy, o `screenrecord` real, bloqueio de rede por app, idioma por app, modo avião

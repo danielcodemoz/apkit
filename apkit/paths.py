@@ -119,5 +119,15 @@ def config_file() -> Path:
     return appdata() / "config.json"
 
 
+def logs_dir() -> Path:
+    p = appdata() / "logs"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
 def log_file() -> Path:
-    return appdata() / "apkit.log"
+    return logs_dir() / "apkit.log"
+
+
+def scrcpy_log_file() -> Path:
+    return logs_dir() / "scrcpy.log"

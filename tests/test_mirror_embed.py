@@ -18,26 +18,34 @@ def test_win32_wrapper_is_noop_off_windows():
         assert embed.kill_on_exit(None) is False  # type: ignore[arg-type]
 
 
-def test_build_cmd_embedded_defaults():
-    opts = {"mirror_max_size": 1024, "mirror_bitrate": "8M", "mirror_awake": True, "mirror_screen_off": False,
+def test_build_cmd_window_mode_is_the_v01_path():
+    """Modo por omissão: só opções curtas e simples, sem nada de incorporação."""
+    opts = {"mirror_max_size": 1024, "mirror_bitrate": "4M", "mirror_awake": True, "mirror_screen_off": False,
             "mirror_show_touches": True, "mirror_audio": False}
-    cmd = mirror.build_scrcpy_cmd("scrcpy.exe", "a356d0bb", "APKit-mirror-1", opts, 600, 900)
+    cmd = mirror.build_scrcpy_cmd("scrcpy.exe", "a356d0bb", "APKit-mirror-1", opts, version="5.0.1")
     assert cmd[:3] == ["scrcpy.exe", "-s", "a356d0bb"]
-    for flag in ("--window-borderless", "--stay-awake", "--show-touches", "--no-audio"):
+    assert cmd[cmd.index("-m") + 1] == "1024" and cmd[cmd.index("-b") + 1] == "4M"
+    for flag in ("-w", "-t", "--no-audio"):
         assert flag in cmd
-    assert "--turn-screen-off" not in cmd
-    assert "--mouse-bind=-hsn" in cmd  # botão direito livre para o menu do APKit
-    assert cmd[cmd.index("--max-size") + 1] == "1024" and cmd[cmd.index("--video-bit-rate") + 1] == "8M"
+    for bad in ("--window-borderless", "--window-x", "--window-width", "--mouse-bind=-hsn", "-S"):
+        assert bad not in cmd
     assert cmd[cmd.index("--window-title") + 1] == "APKit-mirror-1"
-    assert cmd[cmd.index("--window-width") + 1] == "600"
 
 
-def test_build_cmd_floating_and_original_size():
-    cmd = mirror.build_scrcpy_cmd("scrcpy", "", "t", {"mirror_max_size": 0, "mirror_screen_off": True, "mirror_audio": True},
-                                  embedded=False)
-    assert "--mouse-bind=-hsn" not in mirror.build_scrcpy_cmd("s", "", "t", {"right_click": "back"})
-    assert "--window-borderless" not in cmd and "-s" not in cmd and "--max-size" not in cmd
-    assert "--turn-screen-off" in cmd and "--no-audio" not in cmd
+def test_build_cmd_embedded_adds_window_geometry():
+    cmd = mirror.build_scrcpy_cmd("scrcpy", "x", "t", {"right_click": "menu"}, 600, 900, embedded=True, version="5.0.1")
+    for flag in ("--window-borderless", "--mouse-bind=-hsn"):
+        assert flag in cmd
+    assert cmd[cmd.index("--window-width") + 1] == "600" and cmd[cmd.index("--window-height") + 1] == "900"
+    assert "--mouse-bind=-hsn" not in mirror.build_scrcpy_cmd("s", "", "t", {"right_click": "back"}, embedded=True, version="5.0.1")
+
+
+def test_build_cmd_respects_old_scrcpy_versions():
+    old = mirror.build_scrcpy_cmd("scrcpy", "", "t", {"mirror_audio": False}, version="1.25")
+    assert "--no-audio" not in old and "-s" not in old
+    assert "--no-audio" in mirror.build_scrcpy_cmd("scrcpy", "", "t", {"mirror_audio": False}, version="2.4")
+    assert "-S" in mirror.build_scrcpy_cmd("scrcpy", "", "t", {"mirror_screen_off": True})
+    assert "-b" not in mirror.build_scrcpy_cmd("scrcpy", "", "t", {"mirror_bitrate": "8M"})
 
 
 def test_bundle_lookup_prefers_bundle_dir(tmp_path, monkeypatch):

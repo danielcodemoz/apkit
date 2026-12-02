@@ -15,7 +15,7 @@ from . import theme as th
 from .adbclient import LogStream
 from .i18n import T
 from .parsers import LEVEL_ORDER
-from .widgets import F, PopupMenu, btn, chip, entry, label, option, popup_below, segmented, switch, tip
+from .widgets import F, Flow, PopupMenu, btn, chip, entry, label, option, popup_below, segmented, switch, tip
 
 log = logging.getLogger("apkit")
 
@@ -24,13 +24,13 @@ LEVELS = ["crash", "error", "warn", "info"]
 
 class ErrorsMixin:
     def init_errors(self):
-        self._log_q: queue.Queue = queue.Queue()
+        self._log_q: queue.Queue = queue.Queue(maxsize=5000)
         self.logstream: LogStream | None = None
         self.pids: set[int] = set()
         self.log_store: collections.deque = collections.deque(maxlen=self.cfg.log_max_lines)
         self.counts = {"crash": 0, "error": 0, "warn": 0}
         self._recent_fatal: dict[int, str] = {}
-        self.pending: list[tuple] = []
+        self.pending: collections.deque = collections.deque(maxlen=5000)  # em pausa não cresce sem limite
         self.paused = False
         self._log_gone = False
         self._log_started = 0.0
@@ -60,24 +60,24 @@ class ErrorsMixin:
         self.view_seg.grid(row=0, column=1, sticky="e")
 
         # barra de ferramentas do registo
-        self.log_tools = ctk.CTkFrame(f, fg_color="transparent")
+        self.log_tools = Flow(f)
         self.log_tools.grid(row=1, column=0, sticky="ew", padx=th.PAD, pady=(0, 8))
-        self.search_e = entry(self.log_tools, placeholder_text=T("log.search"), width=220)
-        self.search_e.pack(side="left")
+        ft = self.log_tools
+        self.search_e = entry(ft, placeholder_text=T("log.search"), width=200)
         self.search_e.bind("<KeyRelease>", lambda e: self.on_filter())
-        self.tag_e = entry(self.log_tools, placeholder_text=T("log.tag"), width=130)
-        self.tag_e.pack(side="left", padx=6)
+        ft.add(self.search_e)
+        self.tag_e = entry(ft, placeholder_text=T("log.tag"), width=120)
         self.tag_e.bind("<KeyRelease>", lambda e: self.on_filter())
+        ft.add(self.tag_e)
         self.level_var = tk.StringVar(value=T("lvl." + self.cfg.log_level))
-        option(self.log_tools, [T("lvl." + l) for l in LEVELS], self.level_var, command=self.on_level, width=150).pack(side="left", padx=6)
-        self.pause_btn = btn(self.log_tools, T("btn.pause"), self.toggle_pause, "secondary", "pause", height=34)
-        self.pause_btn.pack(side="left", padx=4)
-        btn(self.log_tools, T("btn.clear"), self.clear_log, "secondary", "trash", height=34).pack(side="left", padx=4)
-        btn(self.log_tools, T("btn.copy_all"), self.copy_log, "secondary", "copy", height=34).pack(side="left", padx=4)
-        self.exp_btn = btn(self.log_tools, T("btn.export"), self.export_menu, "primary", "upload", height=34)
-        self.exp_btn.pack(side="left", padx=4)
-        btn(self.log_tools, T("btn.open_folder"), lambda: self.open_folder(paths.app_dir(self.out_label())), "ghost", "folder",
-            height=34).pack(side="left", padx=4)
+        ft.add(option(ft, [T("lvl." + l) for l in LEVELS], self.level_var, command=self.on_level, width=140))
+        self.pause_btn = btn(ft, T("btn.pause"), self.toggle_pause, "secondary", "pause", height=34)
+        ft.add(self.pause_btn)
+        ft.add(btn(ft, T("btn.clear"), self.clear_log, "secondary", "trash", height=34))
+        ft.add(btn(ft, T("btn.copy_all"), self.copy_log, "secondary", "copy", height=34))
+        self.exp_btn = btn(ft, T("btn.export"), self.export_menu, "primary", "upload", height=34)
+        ft.add(self.exp_btn)
+        ft.add(btn(ft, T("btn.open_folder"), lambda: self.open_folder(paths.app_dir(self.out_label())), "ghost", "folder", height=34))
 
         # registo
         self.log_frame = ctk.CTkFrame(f, fg_color=th.LOG_BG, border_width=1, border_color=th.BORDER, corner_radius=12)
@@ -142,14 +142,15 @@ class ErrorsMixin:
     # ------------------------------------------------------------------ logcat
     def ensure_logcat(self):
         s = self.logstream
+        want = "I" if (self.page == "errors" and self.selected_entry()) else "W"
         if self.device_ready:
-            if s is None or not s.alive or s.serial != self.adb.serial:
+            if s is None or not s.alive or s.serial != self.adb.serial or s.level != want:
                 if s:
                     s.stop()
                 if time.time() - self._log_started < 3:
                     return
                 self._log_started = time.time()
-                self.logstream = LogStream(self.adb, self._log_q)
+                self.logstream = LogStream(self.adb, self._log_q, want)
         elif s:
             s.stop()
             self.logstream = None
@@ -178,6 +179,13 @@ class ErrorsMixin:
             ll = parsers.parse_logcat_line(line)
             if not ll:
                 continue
+            if pkg and ll.tag == "ActivityManager" and "Start proc" in ll.msg:
+                m = re.search(r"Start proc (\d+):%s/" % re.escape(pkg), ll.msg)
+                if m:  # processo novo da app: passa a contar sem consultar o telemóvel
+                    self.pids.add(int(m.group(1)))
+                    if pkg not in self.running_pkgs:
+                        self.running_pkgs.add(pkg)
+                        self.refresh_cards()
             if pkg and ll.level == "E":
                 m = re.search(r"Process:\s*%s.*PID:\s*(\d+)" % re.escape(pkg), ll.msg)
                 if m:
@@ -211,10 +219,7 @@ class ErrorsMixin:
         self.add_log(kind, text, tag, raw)
 
     def add_log(self, kind: str, text: str, tag: str, raw: str):
-        full = len(self.log_store) == self.log_store.maxlen
         self.log_store.append((kind, text, tag, raw or text))
-        if full:
-            self._view_n = max(self._view_n - 1, 0) if self._view_n else 0
         if self.paused:
             self.pending.append((kind, text, tag))
         elif self.visible(kind, text, tag):

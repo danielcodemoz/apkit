@@ -1,4 +1,5 @@
-"""Coluna fixa do ecrã espelhado (scrcpy embebido), barra de botões, menu de contexto, captura e gravação."""
+"""Coluna do ecrã do telemóvel: abrir/fechar o scrcpy (janela própria por omissão), barra de botões,
+menu de contexto, captura e gravação. A incorporação na janela é opcional e experimental."""
 from __future__ import annotations
 
 import io
@@ -18,7 +19,8 @@ from .mirror import MirrorSession
 from .widgets import F, PopupMenu, btn, label, tip
 
 log = logging.getLogger("apkit")
-MIRROR_W = 372
+MIRROR_W_MAX = 372
+MIRROR_W_MIN = 262
 
 
 class MirrorMixin:
@@ -33,6 +35,7 @@ class MirrorMixin:
         self.msession: MirrorSession | None = None
         self.m_state = "idle"
         self.m_error = ""
+        self.m_note = ""
         self.orient = 0
         self.rec = None
         self.rec_busy = False
@@ -41,83 +44,140 @@ class MirrorMixin:
         self._fs_win = None
         self.touches_on = False
         self._rc_prev = False
-        self._fast_started = False
+        self._loop_job = None
+        self._col_w = MIRROR_W_MAX
         self._box = (0, 0)
+        self._cfg_job = None
+
+    # ------------------------------------------------------------------ modos
+    def embedded_mode(self) -> bool:
+        return bool(self.cfg.mirror_mode == "embedded" and embed.IS_WIN)
+
+    def mirror_embedded_active(self) -> bool:
+        s = self.msession
+        return bool(s and s.state == "embedded")
 
     # ------------------------------------------------------------------ construção
     def build_mirror_column(self, parent):
-        self.mcol = ctk.CTkFrame(parent, width=MIRROR_W, fg_color=th.SURFACE, corner_radius=0)
+        self.mcol = ctk.CTkFrame(parent, width=self._col_w, fg_color=th.SURFACE, corner_radius=0)
         self.mcol.grid_propagate(False)
-        self.mcol.rowconfigure(1, weight=1)
         self.mcol.columnconfigure(0, weight=1)
         self.msep = ctk.CTkFrame(parent, width=1, fg_color=th.BORDER, corner_radius=0)
+        emb = self.embedded_mode()
+        self.mcol.rowconfigure(2 if emb else 99, weight=1)
         head = ctk.CTkFrame(self.mcol, fg_color="transparent")
-        head.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 4))
+        head.grid(row=0, column=0, sticky="ew", padx=14, pady=(14, 2))
         head.columnconfigure(0, weight=1)
-        label(head, T("mir.title"), 15, "bold").grid(row=0, column=0, sticky="w")
+        title = label(head, T("mir.title"), 15, "bold")
+        title.grid(row=0, column=0, sticky="w")
         hide = btn(head, T("btn.hide"), self.toggle_mirror_panel, "ghost", "eye_off", height=28, size=12)
         hide.grid(row=0, column=1, sticky="e")
         self.m_sub = label(head, "", 12, color=th.MUTED)
-        self.m_sub.grid(row=1, column=0, columnspan=2, sticky="w")
+        self.m_sub.grid(row=1, column=0, columnspan=2, sticky="ew")
+        self.m_sub.configure(wraplength=self._col_w - 40, justify="left")
+
+        # estado + botão grande «Abrir ecrã»
+        st = ctk.CTkFrame(self.mcol, fg_color=th.SURFACE2, corner_radius=12, border_width=1, border_color=th.BORDER)
+        st.grid(row=1, column=0, sticky="ew", padx=14, pady=(8, 6))
+        st.columnconfigure(0, weight=1)
+        self.m_status = label(st, "", 13, "bold", anchor="w")
+        self.m_status.grid(row=0, column=0, sticky="ew", padx=14, pady=(12, 2))
+        self.m_status.configure(wraplength=self._col_w - 80, justify="left")
+        self.m_detail = label(st, "", 12, color=th.MUTED, anchor="w")
+        self.m_detail.grid(row=1, column=0, sticky="ew", padx=14)
+        self.m_detail.configure(wraplength=self._col_w - 80, justify="left")
+        self.open_btn = btn(st, T("mir.retry"), self.toggle_mirror, "primary", "phone", height=38)
+        self.open_btn.grid(row=2, column=0, sticky="ew", padx=14, pady=(10, 6))
+        self.diag_btn = btn(st, T("diag.button"), self.export_diagnostic, "ghost", "bug", height=26, size=12)
+        self.diag_btn.grid(row=3, column=0, sticky="w", padx=10, pady=(0, 8))
 
         self.mir_area = ctk.CTkFrame(self.mcol, fg_color="transparent")
-        self.mir_area.grid(row=1, column=0, sticky="nsew", padx=10, pady=6)
         self.bezel = ctk.CTkFrame(self.mir_area, fg_color=th.MIRROR_BG, border_color=th.BORDER, border_width=2, corner_radius=22)
         self.host = tk.Frame(self.bezel, bg=th.pick(th.MIRROR_BG), highlightthickness=0, bd=0)
         self.mir_ph = tk.Label(self.host, text="", bg=th.pick(th.MIRROR_BG), fg=th.pick(th.MUTED), justify="center",
-                               font=(th.FONT or "TkDefaultFont", 11), wraplength=220)
+                               font=(th.FONT or "TkDefaultFont", 11), wraplength=200)
         self.mir_ph.place(relx=0.5, rely=0.5, anchor="center")
-        self.mir_retry = btn(self.host, T("mir.retry"), self.start_mirror, "secondary", "refresh", height=30, size=12)
-        self.mir_area.bind("<Configure>", lambda e: self.layout_mirror())
+        if emb:
+            self.mir_area.grid(row=2, column=0, sticky="nsew", padx=10, pady=4)
+            self.mir_area.bind("<Configure>", lambda e: self.layout_mirror())
+        self.m_hint = None
+        if not emb:
+            self.m_hint = label(self.mcol, T("mir.idle_hint"), 12, color=th.MUTED, justify="left")
+            self.m_hint.configure(wraplength=self._col_w - 40)
+            self.m_hint.grid(row=2, column=0, sticky="new", padx=16, pady=(6, 0))
         for w in (self.host, self.mir_ph):
             w.bind("<Button-3>", lambda e: self.mirror_context(e.x_root, e.y_root))
 
+        # barra de botões em grelha (não corta: 6 colunas fixas)
         tb = ctk.CTkFrame(self.mcol, fg_color="transparent")
-        tb.grid(row=2, column=0, sticky="ew", padx=14, pady=(0, 2))
+        tb.grid(row=3, column=0, sticky="ew", padx=14, pady=(4, 2))
         self.tool_btns: dict[str, ctk.CTkButton] = {}
-
-        def add(row, key, ic, cmd, tp, kind="tool"):
-            b = btn(row, "", cmd, kind, ic, height=36)
-            b.pack(side="left", padx=3)
+        specs = [
+            ("back", "back", lambda: self.press("back"), T("tool.back")),
+            ("home", "home", lambda: self.press("home"), T("tool.home")),
+            ("recents", "recents", lambda: self.press("recents"), T("tool.recents")),
+            ("vol_down", "volume_down", lambda: self.press("vol_down"), T("tool.vol_down")),
+            ("vol_up", "volume_up", lambda: self.press("vol_up"), T("tool.vol_up")),
+            ("power", "power", lambda: self.press("power"), T("tool.power")),
+            ("rotate", "rotate", self.rotate_screen, T("tool.rotate")),
+            ("screen", "screen_off", self.toggle_screen, T("tool.screen")),
+            ("notif", "alert", self.notifications, T("tool.notif")),
+            ("shot", "camera", self.take_screenshot, T("btn.screenshot")),
+            ("rec", "record", self.toggle_record, T("btn.rec_start")),
+            ("more", "more", lambda: self.mirror_context_at(self.tool_btns["more"]), T("tool.more")),
+        ]
+        if emb:
+            specs.insert(11, ("full", "fullscreen", self.toggle_fullscreen, T("tool.fullscreen")))
+        cols = 6
+        for c in range(cols):
+            tb.columnconfigure(c, weight=1, uniform="tb")
+        for i, (key, ic, cmd, tp) in enumerate(specs):
+            b = btn(tb, "", cmd, "tool", ic, height=36)
+            b.grid(row=i // cols, column=i % cols, padx=3, pady=3)
             tip(b, tp)
             self.tool_btns[key] = b
-            return b
-
-        r1 = ctk.CTkFrame(tb, fg_color="transparent")
-        r1.pack(pady=3)
-        add(r1, "back", "back", lambda: self.press("back"), T("tool.back"))
-        add(r1, "home", "home", lambda: self.press("home"), T("tool.home"))
-        add(r1, "recents", "recents", lambda: self.press("recents"), T("tool.recents"))
-        ctk.CTkFrame(r1, width=10, height=1, fg_color="transparent").pack(side="left")
-        add(r1, "vol_down", "volume_down", lambda: self.press("vol_down"), T("tool.vol_down"))
-        add(r1, "vol_up", "volume_up", lambda: self.press("vol_up"), T("tool.vol_up"))
-        add(r1, "power", "power", lambda: self.press("power"), T("tool.power"))
-        r2 = ctk.CTkFrame(tb, fg_color="transparent")
-        r2.pack(pady=3)
-        add(r2, "rotate", "rotate", self.rotate_screen, T("tool.rotate"))
-        add(r2, "screen", "screen_off", self.toggle_screen, T("tool.screen"))
-        add(r2, "notif", "alert", self.notifications, T("tool.notif"))
-        ctk.CTkFrame(r2, width=10, height=1, fg_color="transparent").pack(side="left")
-        add(r2, "shot", "camera", self.take_screenshot, T("btn.screenshot"))
-        self.rec_btn = add(r2, "rec", "record", self.toggle_record, T("btn.rec_start"))
-        add(r2, "full", "fullscreen", self.toggle_fullscreen, T("tool.fullscreen"))
-        add(r2, "more", "more", lambda: self.mirror_context_at(self.tool_btns["more"]), T("tool.more"))
+        self.rec_btn = self.tool_btns["rec"]
 
         self.m_foot = ctk.CTkFrame(self.mcol, fg_color="transparent")
-        self.m_foot.grid(row=3, column=0, sticky="ew", padx=16, pady=(2, 12))
+        self.m_foot.grid(row=4, column=0, sticky="ew", padx=14, pady=(2, 12))
+        self.m_foot.columnconfigure(1, weight=1)
         self.thumb_lbl = ctk.CTkLabel(self.m_foot, text="", width=1)
-        self.thumb_lbl.pack(side="left")
+        self.thumb_lbl.grid(row=0, column=0)
         self.rec_lbl = label(self.m_foot, "", 12, color=th.MUTED)
-        self.rec_lbl.pack(side="left", padx=6)
+        self.rec_lbl.grid(row=0, column=1, sticky="ew", padx=6)
+        self.rec_lbl.configure(wraplength=130, justify="left")
         btn(self.m_foot, T("btn.open_folder"), lambda: self.open_folder(paths.app_dir(self.out_label())), "ghost", "folder",
-            height=28, size=12).pack(side="right")
+            height=28, size=12).grid(row=0, column=2, sticky="e")
         self.register_drop(self.mcol)
         self.apply_mirror_visibility(initial=True)
-        if not self._fast_started:
-            self._fast_started = True
-            self.after(100, self.mirror_fast)
         if self._thumb is not None:
             self.thumb_lbl.configure(image=self._thumb)
+        self.bind("<Configure>", self._on_root_configure, add="+")
+
+    def _on_root_configure(self, e):
+        if e.widget is not self or not hasattr(self, "mcol"):
+            return
+        if self._cfg_job:
+            self.after_cancel(self._cfg_job)
+        self._cfg_job = self.after(150, self.adapt_column)
+
+    def adapt_column(self):
+        """A coluna respeita a largura da janela: 30 % (entre 284 e 372 px)."""
+        self._cfg_job = None
+        try:
+            self.adapt_topbar()
+            w = max(MIRROR_W_MIN, min(MIRROR_W_MAX, int(self.logical_width() * 0.30)))
+            if abs(w - self._col_w) < 6 or not self.mcol.winfo_exists():
+                return
+            self._col_w = w
+            self.mcol.configure(width=w)
+            for lb, off in ((self.m_sub, 40), (self.m_status, 80), (self.m_detail, 80), (self.m_hint, 40)):
+                if lb is not None:
+                    lb.configure(wraplength=w - off)
+            if self.embedded_mode():
+                self.layout_mirror()
+        except tk.TclError:
+            pass
 
     # ------------------------------------------------------------------ visibilidade
     def apply_mirror_visibility(self, initial: bool = False):
@@ -130,17 +190,16 @@ class MirrorMixin:
             self.msep.grid_forget()
         if hasattr(self, "mirror_btn"):
             on = self.cfg.mirror_visible
-            self.mirror_btn.configure(text=T("btn.mirror_hide") if on else T("btn.mirror_show"),
+            self.mirror_btn.configure(text="" if getattr(self, "_tb_level", 0) >= 1 else (T("btn.mirror_hide") if on else T("btn.mirror_show")),
+                                      width=34 if getattr(self, "_tb_level", 0) >= 1 else 0,
                                       image=icons.icon("eye_off" if on else "eye", "text", 17))
 
     def toggle_mirror_panel(self):
         self.cfg.mirror_visible = not self.cfg.mirror_visible
         self.save_cfg()
         self.apply_mirror_visibility()
-        if self.cfg.mirror_visible:
-            self.after(100, self.maybe_auto_mirror)
-        else:
-            self.stop_mirror()
+        if not self.cfg.mirror_visible and self.embedded_mode():
+            self.stop_mirror()  # a janela incorporada vive na coluna; a janela própria continua aberta
         self.render_mirror_state()
 
     def mirror_wanted(self) -> bool:
@@ -150,7 +209,7 @@ class MirrorMixin:
         return bool(self.msession and self.msession.alive)
 
     def maybe_auto_mirror(self):
-        if self.cfg.mirror_visible and self.cfg.mirror_auto_open and self.device_ready and not self.mirror_alive():
+        if self.cfg.mirror_auto_open and self.device_ready and not self.mirror_alive():
             self.start_mirror()
 
     def on_device_connected(self):
@@ -160,30 +219,40 @@ class MirrorMixin:
         self.render_mirror_state()
 
     def on_device_lost(self):
+        self.running_pkgs.clear()
         self.stop_mirror()
         if self.rec and not self.rec_busy:
             self.finish_record(lost=True)
         self.toast(T("msg.device_lost"), "warn", 8)
         self.render_mirror_state()
 
-    # ------------------------------------------------------------------ arrancar/parar
+    # ------------------------------------------------------------------ abrir/fechar
+    def toggle_mirror(self):
+        if self.mirror_alive():
+            self.stop_mirror()
+        else:
+            self.start_mirror()
+
     def start_mirror(self):
         if self.mirror_alive():
             return
         if not self.device_ready:
             self.m_state, self.m_error = "idle", ""
             self.render_mirror_state()
+            self.toast(T("msg.need_phone"), "err")
             return
         if not tools.find_tool("scrcpy", refresh=True):
             self.m_state = "missing"
             self.render_mirror_state()
             return
-        if not self.cfg.mirror_visible:
-            self.cfg.mirror_visible = True
-            self.apply_mirror_visibility()
-        self.layout_mirror()
-        self.update_idletasks()
-        s = MirrorSession(self.device.serial, self.adb.path, self.host, dict(vars(self.cfg)))
+        emb = self.embedded_mode()
+        if emb:
+            self.layout_mirror()
+            self.update_idletasks()
+        title = "APKit - " + (self.dev_info.get("name") or "Android")
+        s = MirrorSession(self.device.serial, self.adb.path, self.host if emb else None, dict(vars(self.cfg)),
+                          mode="embedded" if emb else "window", log_path=paths.scrcpy_log_file(),
+                          title=title if not emb else "")
         try:
             s.start()
         except Exception as ex:
@@ -192,14 +261,15 @@ class MirrorMixin:
             self.render_mirror_state()
             return
         self.msession = s
-        self.m_state, self.m_error = "starting", ""
+        self.m_state, self.m_error, self.m_note = "starting", "", ""
         self.render_mirror_state()
+        self._start_loop()
 
     def stop_mirror(self):
         s, self.msession = self.msession, None
         if s:
             s.stop()
-        if self.m_state in ("starting", "embedded", "floating"):
+        if self.m_state in ("starting", "embedded", "window"):
             self.m_state = "idle"
         self.render_mirror_state()
 
@@ -208,6 +278,12 @@ class MirrorMixin:
         self.after(300, self.start_mirror)
 
     def shutdown_mirror(self):
+        if self._loop_job:
+            try:
+                self.after_cancel(self._loop_job)
+            except Exception:
+                pass
+            self._loop_job = None
         if self.msession:
             self.msession.stop()
         if self.rec:
@@ -216,38 +292,53 @@ class MirrorMixin:
             except Exception:
                 pass
 
-    # ------------------------------------------------------------------ ciclo rápido (60 ms)
-    def mirror_fast(self):
+    # ------------------------------------------------------------------ ciclo (só enquanto há sessão)
+    def _start_loop(self):
+        if self._loop_job is None:
+            self._loop_job = self.after(250, self.mirror_loop)
+
+    def mirror_loop(self):
+        self._loop_job = None
+        s = self.msession
+        if s is None or self._stop.is_set():
+            return
         try:
-            s = self.msession
-            if s:
-                st = s.poll()
-                if st != self.m_state and st in ("embedded", "floating", "exited"):
-                    if st == "exited":
-                        self.on_mirror_exit(s)
-                    else:
-                        self.m_state = st
-                        self.layout_mirror()
-                        self.render_mirror_state()
-                elif st == "embedded":
-                    pass
-            self.poll_right_click()
+            st = s.poll()
+            if st == "exited":
+                self.on_mirror_exit(s)
+            else:
+                if st != self.m_state:
+                    self.m_state = st
+                    if s.fell_back and self.embedded_mode():
+                        self.m_note = T("mir.fell_back")
+                    self.layout_mirror()
+                    self.render_mirror_state()
+                self.poll_right_click()
         except Exception:
-            log.exception("mirror_fast")
-        if not self._stop.is_set():
-            self.after(60, self.mirror_fast)
+            log.exception("mirror_loop")
+        if self.msession is not None and not self._stop.is_set():
+            fast = self.msession.state == "embedded" and self.cfg.right_click == "menu"
+            self._loop_job = self.after(60 if fast else 300, self.mirror_loop)
 
     def mirror_tick(self):
         pass
 
     def on_mirror_exit(self, s: MirrorSession):
         self.msession = None
-        early = time.time() - s.t0 < 10
+        early = time.time() - s.t0 < 15
         if s.returncode not in (0, -15, None) and early:
-            self.m_state, self.m_error = "failed", s.tail() or "—"
+            self.m_state, self.m_error = "failed", s.tail(12) or "—"
+            self.render_mirror_state()
+            self.mirror_failed_dialog()
         else:
             self.m_state, self.m_error = "idle", ""
-        self.render_mirror_state()
+            self.render_mirror_state()
+
+    def mirror_failed_dialog(self):
+        r = self.dialog(T("dlg.mirror_failed"), T("msg.mirror_failed", out=self.m_error[-600:] or "-"),
+                        [("diag", T("diag.button"), "secondary"), ("ok", T("btn.ok"), "primary")])
+        if r == "diag":
+            self.export_diagnostic()
 
     def on_orientation(self, o):
         if o is not None and o != self.orient:
@@ -262,8 +353,8 @@ class MirrorMixin:
         return int(w), int(h)
 
     def layout_mirror(self):
-        """Mantém a proporção do telemóvel dentro da coluna e ajusta a janela do scrcpy."""
-        if not hasattr(self, "mir_area") or not self.mir_area.winfo_exists():
+        """(Só modo incorporado) mantém a proporção do telemóvel dentro da coluna."""
+        if not self.embedded_mode() or not hasattr(self, "mir_area") or not self.mir_area.winfo_exists():
             return
         aw, ah = self.mir_area.winfo_width(), self.mir_area.winfo_height()
         if aw < 50 or ah < 50:
@@ -279,39 +370,50 @@ class MirrorMixin:
         if self.msession:
             self.msession.fit(w, h)
 
-    # ------------------------------------------------------------------ estado
+    # ------------------------------------------------------------------ estado visível
     def render_mirror_state(self):
         if not hasattr(self, "m_sub") or not self.m_sub.winfo_exists():
             return
         col, title, hint = self.status_summary()
         self.m_sub.configure(text=title)
         st = self.m_state
-        txt, retry = "", False
+        alive = self.mirror_alive()
+        head, detail, color = "", "", th.TEXT
         if not self.device_ready:
-            txt = T("mir.no_phone")
+            head, detail, color = T("mir.no_phone_h"), T("mir.no_phone"), th.WARN
         elif st == "missing":
-            txt = T("msg.scrcpy_missing")
+            head, detail, color = T("mir.missing_h"), T("msg.scrcpy_missing"), th.ERR
         elif st == "failed":
-            txt, retry = T("mir.failed", out=(self.m_error or "-")[-260:]), True
+            head, detail, color = T("mir.failed_h"), (self.m_error or "-")[-300:], th.ERR
         elif st == "starting":
-            txt = T("mir.starting")
-        elif st == "floating":
-            txt = T("mir.floating") if embed.IS_WIN else T("mir.linux")
-            retry = embed.IS_WIN
+            head, detail, color = T("mir.starting"), T("mir.starting_d"), th.WARN
+        elif st == "window":
+            head, detail, color = T("mir.open_window"), (self.m_note or T("mir.window_hint")), th.OK
         elif st == "embedded":
-            txt = ""
+            head, detail, color = T("mir.embedded"), self.m_note, th.OK
         else:
-            txt = T("mir.idle")
-            retry = True
-        self.mir_ph.configure(text=txt)
-        if txt:
-            self.mir_ph.place(relx=0.5, rely=0.42, anchor="center")
+            head, detail = T("mir.closed"), T("mir.closed_d")
+        self.m_status.configure(text=head, text_color=color)
+        self.m_detail.configure(text=detail)
+        self.open_btn.configure(text=T("mir.close_btn") if alive else T("mir.retry"),
+                                state="normal" if (self.device_ready or alive) else "disabled")
+        icons_name = "x" if alive else "phone"
+        self.open_btn.configure(image=icons.icon(icons_name, "on_accent", 17))
+        if self.m_hint is not None:
+            if st in ("window", "embedded", "starting", "failed", "missing"):
+                self.m_hint.grid_remove()
+            else:
+                self.m_hint.grid()
+        if st == "failed" or st == "missing":
+            self.diag_btn.grid()
         else:
-            self.mir_ph.place_forget()
-        if retry and self.device_ready:
-            self.mir_retry.place(relx=0.5, rely=0.62, anchor="center")
-        else:
-            self.mir_retry.place_forget()
+            self.diag_btn.grid_remove()
+        if self.embedded_mode() and hasattr(self, "mir_ph"):
+            self.mir_ph.configure(text="" if st == "embedded" else (T("mir.starting") if st == "starting" else T("mir.idle")))
+            if st == "embedded":
+                self.mir_ph.place_forget()
+            else:
+                self.mir_ph.place(relx=0.5, rely=0.5, anchor="center")
         en = "normal" if self.device_ready else "disabled"
         for k, b in self.tool_btns.items():
             if k != "more":
@@ -416,6 +518,21 @@ class MirrorMixin:
         widget.update_idletasks()
         self.mirror_context(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height() + 4, use_point=False)
 
+    def with_point(self, pt, fn):
+        """Inspeccionar/cor/coordenadas precisam de um ponto: vem do clique (modo incorporado) ou pergunta-se (janela do scrcpy)."""
+        if pt is None:
+            w, h = self.device_wh()
+            res = dialogs.form(self, T("ctx.pick_point"), [dict(key="x", label="X (0–%d)" % (w - 1), value=str(w // 2)),
+                                                          dict(key="y", label="Y (0–%d)" % (h - 1), value=str(h // 2))],
+                               T("btn.ok"), T("btn.cancel"), intro=T("ctx.pick_point_d"))
+            try:
+                pt = (max(0, min(int(res["x"]), w - 1)), max(0, min(int(res["y"]), h - 1))) if res else None
+            except (ValueError, KeyError):
+                pt = None
+            if pt is None:
+                return
+        fn(pt)
+
     def mirror_context(self, x: int, y: int, use_point: bool = True):
         pt = self.device_point_at(x, y) if use_point else None
         d = self.device_ready
@@ -440,9 +557,9 @@ class MirrorMixin:
             dict(text=T("ctx.paste"), icon="copy", command=self.paste_dialog, enabled=d),
             dict(text=T("ctx.link"), icon="link", command=self.link_dialog, enabled=d),
             dict(sep=True),
-            dict(text=T("ctx.inspect"), icon="search", command=lambda: self.inspect_at(pt), enabled=d and pt is not None),
-            dict(text=T("ctx.color"), icon="palette", command=lambda: self.pick_color(pt), enabled=d and pt is not None),
-            dict(text=T("ctx.coords"), icon="cursor", command=lambda: self.copy_coords(pt), enabled=pt is not None),
+            dict(text=T("ctx.inspect"), icon="search", command=lambda: self.with_point(pt, self.inspect_at), enabled=d),
+            dict(text=T("ctx.color"), icon="palette", command=lambda: self.with_point(pt, self.pick_color), enabled=d),
+            dict(text=T("ctx.coords"), icon="cursor", command=lambda: self.with_point(pt, self.copy_coords), enabled=d),
             dict(sep=True),
             dict(text=T("ctx.touches"), icon="touch", check=self.touches_on, command=self.toggle_touches, enabled=d),
             dict(text=T("tool.vol_up"), icon="volume_up", command=lambda: self.press("vol_up"), enabled=d),

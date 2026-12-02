@@ -35,7 +35,7 @@ jobs:
         run: python -m pytest -q
       - name: Testes unitários + fumo da interface (xvfb)
         if: runner.os == 'Linux'
-        run: xvfb-run -a python -m pytest -q
+        run: xvfb-run -a -s "-screen 0 1920x1200x24" python -m pytest -q
 
   build:
     name: .exe (Windows)
@@ -82,7 +82,7 @@ jobs:
           $p = Start-Process -FilePath $exe -PassThru
           Start-Sleep -Seconds 12
           if ($p.HasExited) { Write-Error "APKit.exe fechou sozinho (código $($p.ExitCode))"; exit 1 }
-          $log = Join-Path $env:APPDATA "APKit/apkit.log"
+          $log = Join-Path $env:APPDATA "APKit/logs/apkit.log"
           if (Test-Path $log) { Get-Content $log | Select-Object -Last 20 }
           Stop-Process -Id $p.Id -Force
           Write-Host "O .exe arrancou e ficou a correr 12 s."

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import shutil
 import os
+import itertools
+import queue
 import subprocess
 import threading
 import time
@@ -148,12 +150,11 @@ class Adb:
         return parsers.parse_file_size(r.out)
 
     def pids(self, package: str) -> set[int]:
-        r = self.shell("ps", "-A", "-o", "PID,NAME", timeout=8)
-        pids = parsers.parse_ps_pids(r.out, package) if r.ok else set()
-        if not pids:
-            r2 = self.shell("pidof", package, timeout=8)
-            if r2.ok:
-                pids = parsers.parse_pidof(r2.out)
+        r2 = self.shell("pidof", package, timeout=8)  # uma só chamada barata (Android 6+)
+        pids = parsers.parse_pidof(r2.out) if r2.ok else set()
+        if not pids and r2.rc == 127:  # "pidof: not found" em aparelhos muito antigos
+            r = self.shell("ps", "-A", "-o", "PID,NAME", timeout=8)
+            pids = parsers.parse_ps_pids(r.out, package) if r.ok else set()
         return pids
 
     def install(self, apk: str, downgrade: bool = False) -> InstallResult:
@@ -462,7 +463,8 @@ class Adb:
     def screenshot(self, label: str = "") -> Path:
         """Captura de ecrã: screencap + pull (com alternativa em /data/local/tmp)."""
         last = ""
-        for remote in ("/sdcard/apkit_cap.png", "/data/local/tmp/apkit_cap.png"):
+        uid = "%d_%d" % (int(time.time() * 1000) % 10**9, next(_cap_counter))  # único: capturas em paralelo não se pisam
+        for remote in ("/sdcard/apkit_cap_%s.png" % uid, "/data/local/tmp/apkit_cap_%s.png" % uid):
             r = self.shell("screencap", "-p", remote, timeout=20)
             if not r.ok:
                 last = r.text
@@ -796,18 +798,23 @@ class ScrcpyRecorder:
             pass
 
 
+_cap_counter = itertools.count(1)
+
+
 class LogStream:
     """`adb logcat` em segundo plano; as linhas vão para uma queue."""
 
-    def __init__(self, adb: Adb, out) -> None:
+    def __init__(self, adb: Adb, out, level: str = "W") -> None:
         self.serial = adb.serial
         self.out = out
+        self.level = level
         self.proc: subprocess.Popen | None = None
         self.alive = False
         cmd = [adb.path or "adb"]
         if self.serial:
             cmd += ["-s", self.serial]
-        cmd += ["logcat", "-v", "threadtime", "-b", "main", "-b", "system", "-b", "crash", "-T", "1"]
+        cmd += ["logcat", "-v", "threadtime", "-b", "main", "-b", "system", "-b", "crash", "-T", "1",
+                "*:" + level, "ActivityManager:I"]  # filtrado na origem: um telemóvel real despeja centenas de linhas/s
         self.proc = tools.popen(cmd)
         self.alive = True
         threading.Thread(target=self._read, daemon=True).start()
@@ -816,12 +823,18 @@ class LogStream:
         try:
             assert self.proc and self.proc.stdout
             for raw in iter(self.proc.stdout.readline, b""):
-                self.out.put((self, raw.decode("utf-8", "replace").rstrip("\r\n")))
+                try:
+                    self.out.put_nowait((self, raw.decode("utf-8", "replace").rstrip("\r\n")))
+                except queue.Full:
+                    pass  # a interface não consegue acompanhar: descarta em vez de crescer sem limite
         except Exception:
             pass
         finally:
             self.alive = False
-            self.out.put((self, None))  # sinal: terminou (telemóvel desligado?)
+            try:
+                self.out.put((self, None), timeout=2)  # sinal: terminou (telemóvel desligado?)
+            except queue.Full:
+                pass
 
     def stop(self) -> None:
         try:
