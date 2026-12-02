@@ -187,6 +187,8 @@ class AppsMixin:
         self._dnd = False
         self._menus: collections.deque = collections.deque(maxlen=16)  # só os últimos (cada menu é recriado ao abrir)
         self.running_pkgs: set[str] = set()
+        self._drop_hl: list = []
+        self._drop_clear_job = None
         self.busy_t0: dict[str, float] = {}
         self.spin_i = 0
         self._spin_job = None
@@ -377,31 +379,113 @@ class AppsMixin:
             try:
                 w.drop_target_register(DND_FILES)
                 w.dnd_bind("<<Drop>>", self.on_drop)
+                w.dnd_bind("<<DropEnter>>", self.on_drop_enter)
+                w.dnd_bind("<<DropLeave>>", self.on_drop_leave)
             except Exception:
                 pass
         for c in w.winfo_children():
             self.register_drop(c)
 
+    # -- realce da zona de largar ----------------------------------------------------
+    def drop_zone_for(self, widget):
+        """A «zona» sob o cursor: coluna do telemóvel, lista de Ficheiros/Apps. None se não há zona clara."""
+        w = widget
+        mcol = getattr(self, "mcol", None)
+        while w is not None:
+            if w is mcol:
+                return [mcol]
+            if getattr(w, "_dropzone", False):
+                if self.page == "files" and hasattr(self, "dropzone"):
+                    return [self.dropzone, self.tree.master]  # a página inteira aceita; realça a faixa e a lista
+                return [w]
+            try:
+                w = w.master
+            except Exception:
+                break
+        if self.page == "apps" and hasattr(self, "cards_frame"):
+            return [getattr(self.cards_frame, "_parent_frame", self.cards_frame)]
+        if self.page == "files" and hasattr(self, "dropzone"):
+            return [self.dropzone, self.tree.master]
+        return []
+
+    def on_drop_enter(self, event):
+        if self._drop_clear_job:
+            try:
+                self.after_cancel(self._drop_clear_job)
+            except Exception:
+                pass
+            self._drop_clear_job = None
+        self.drop_highlight(self.drop_zone_for(getattr(event, "widget", None)))
+        return getattr(event, "action", None) or "copy"
+
+    def on_drop_leave(self, event):
+        # a saída de um filho e a entrada noutro chegam em sequência: só apaga se ninguém voltar a entrar
+        if self._drop_clear_job is None:
+            self._drop_clear_job = self.after(120, self.drop_highlight_off)
+        return getattr(event, "action", None) or "copy"
+
+    def drop_highlight(self, zones):
+        if zones == [z for z, _ in self._drop_hl]:
+            return
+        self.drop_highlight_off(keep_job=True)
+        for z in zones:
+            try:
+                old = (z.cget("border_width"), z.cget("border_color"))
+                z.configure(border_width=2, border_color=th.accent())
+                self._drop_hl.append((z, old))
+            except Exception:
+                pass
+
+    def drop_highlight_off(self, keep_job: bool = False):
+        if not keep_job:
+            self._drop_clear_job = None
+        for z, (bw, bc) in self._drop_hl:
+            try:
+                z.configure(border_width=bw, border_color=bc)
+            except Exception:
+                pass
+        self._drop_hl = []
+
     def on_drop(self, event):
+        self.drop_highlight_off()
         try:
             files = list(self.tk.splitlist(event.data))
         except Exception:
             files = [event.data]
-        if self.page == "files":
+        log.info("largar: %d item(s) (%s)", len(files), self.page)
+        zone = self.drop_zone_for(getattr(event, "widget", None))
+        on_phone = bool(zone) and zone[0] is getattr(self, "mcol", None)
+        if self.page == "files" and not on_phone:
             self.files_drop(files)
         else:
             self.handle_files(files)
         return getattr(event, "action", None)
 
     def handle_files(self, files: list[str]):
-        ok = [f for f in files if f.lower().endswith((".apk",) + bundle.BUNDLE_EXTS)]
-        if not ok:
-            if files and self.device_ready:  # outros ficheiros: enviar para Transferências do telemóvel
-                self.push_files(files, "/sdcard/Download")
+        """APKs/bundles -> instalar (pastas são percorridas); tudo o resto -> enviar para Transferências."""
+        apks, others = [], []
+        for f in files:
+            p = Path(f)
+            if p.is_dir():
+                found = sorted(x for x in p.rglob("*") if x.is_file() and x.suffix.lower() in (".apk",) + bundle.BUNDLE_EXTS)[:200]
+                if found:
+                    apks.extend(str(x) for x in found)
+                else:
+                    others.append(f)
+            elif f.lower().endswith((".apk",) + bundle.BUNDLE_EXTS):
+                apks.append(f)
             else:
-                self.toast(T("drop.not_apk"), "warn")
+                others.append(f)
+        if not apks and not others:
+            self.toast(T("drop.not_apk"), "warn")
             return
-        self.install_many(ok)
+        if others:
+            if self.device_ready:
+                self.push_files(others, "/sdcard/Download")
+            else:
+                self.toast(T("msg.need_phone"), "warn")
+        if apks:
+            self.install_many(apks)
 
     # ------------------------------------------------------------------ instalação
     def install_entry(self, e: cfgmod.AppEntry):

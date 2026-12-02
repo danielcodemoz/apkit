@@ -9,13 +9,18 @@ from tkinter import filedialog, ttk
 import customtkinter as ctk
 from PIL import ImageTk
 
-from . import icons, parsers, paths
+import time
+
+from . import icons, parsers, paths, pushq
 from . import theme as th
 from .adbclient import AdbError
 from .i18n import T
-from .widgets import F, PageHeader, PopupMenu, autowrap, btn, entry, label, option, tip
+from .widgets import F, Flow, PageHeader, PopupMenu, autowrap, btn, entry, label, option, tip
 
 log = logging.getLogger("apkit")
+
+DESTS = [("/sdcard/Download", "places.download"), ("/sdcard/DCIM", "places.dcim"), ("/sdcard/Documents", "places.documents"),
+         ("/sdcard/Pictures", "places.pictures"), ("/sdcard/Movies", "places.movies")]
 
 PLACES = [("/sdcard", "places.root"), ("/sdcard/Download", "places.download"), ("/sdcard/DCIM", "places.dcim"),
           ("/sdcard/Pictures", "places.pictures"), ("/sdcard/Movies", "places.movies"),
@@ -28,11 +33,16 @@ class FilesMixin:
         self.fitems: dict[str, parsers.RemoteFile] = {}
         self._fphotos: dict = {}
         self.fhist: list[str] = []
+        self.pq = pushq.PushQueue(self.adb)
+        self._pq_job = None
+        self._pq_pending: list[tuple[list[str], str]] = []
+        self._pq_shown: list = []
+        self._pq_gen = -1
 
     # ------------------------------------------------------------------ página
     def build_page_files(self, f):
         f.columnconfigure(0, weight=1)
-        f.rowconfigure(3, weight=1)
+        f.rowconfigure(5, weight=1)
         hd = PageHeader(f, T("files.title"), T("files.subtitle"))
         hd.grid(row=0, column=0, sticky="ew", padx=th.PAD, pady=(18, 8))
         hd.add(btn(hd.actions, T("files.push"), self.files_push_pick, "primary", "upload", height=th.H_MD))
@@ -42,10 +52,10 @@ class FilesMixin:
 
         nav = ctk.CTkFrame(f, fg_color="transparent")
         nav.grid(row=1, column=0, sticky="ew", padx=th.PAD, pady=(0, 6))
-        up = btn(nav, "", self.files_up, "tool", "back", height=34)
+        up = btn(nav, "", self.files_up, "tool", "back", height=th.H_MD)
         up.pack(side="left")
         tip(up, T("files.up"))
-        rf = btn(nav, "", lambda: self.files_load(), "tool", "refresh", height=34)
+        rf = btn(nav, "", lambda: self.files_load(), "tool", "refresh", height=th.H_MD)
         rf.pack(side="left", padx=6)
         tip(rf, T("btn.refresh"))
         self.fpath_e = entry(nav)
@@ -53,13 +63,29 @@ class FilesMixin:
         self.fpath_e.bind("<Return>", lambda e: self.files_load(self.fpath_e.get().strip() or "/"))
         self.place_var = tk.StringVar(value=T("files.places"))
         option(nav, [T(k) for _, k in PLACES], self.place_var, command=self.on_place, width=160).pack(side="left", padx=(8, 0))
-        btn(nav, T("files.open_pc"), lambda: self.open_folder(paths.app_dir("Ficheiros")), "ghost", "folder", height=34).pack(side="left", padx=(6, 0))
+        btn(nav, T("files.open_pc"), lambda: self.open_folder(paths.app_dir("Ficheiros")), "ghost", "folder", height=th.H_MD).pack(side="left", padx=(6, 0))
+
+        # zona de largar: ficheiros/pastas + destino rápido + botões (quebra em linhas se faltar largura)
+        self.dropzone = ctk.CTkFrame(f, fg_color=th.SURFACE, border_width=1, border_color=th.BORDER, corner_radius=10)
+        self.dropzone._dropzone = True
+        self.dropzone.grid(row=2, column=0, sticky="ew", padx=th.PAD, pady=(0, 6))
+        zf = Flow(self.dropzone, gap=th.GAP)
+        zf.pack(fill="x", padx=12, pady=8)
+        zf.add(ctk.CTkLabel(zf, text="", image=icons.icon("upload", "accent", th.ICON), width=th.ICON))
+        zf.add(label(zf, T("push.drop_here"), 13, color=th.MUTED))
+        self.dest_var = tk.StringVar(value=T("push.dest_cur"))
+        zf.add(label(zf, T("push.dest"), 13, color=th.MUTED))
+        zf.add(option(zf, [T("push.dest_cur")] + [T(k) for _, k in DESTS], self.dest_var, width=170))
+        zf.add(btn(zf, T("push.files_btn"), self.files_push_pick, "secondary", "file", height=th.H_SM, size=12))
+        zf.add(btn(zf, T("push.folder_btn"), self.files_push_folder, "secondary", "folder", height=th.H_SM, size=12))
+        self.build_push_panel(f)
 
         self.fnote = label(f, "", 12, color=th.WARN, anchor="w")
-        self.fnote.grid(row=2, column=0, sticky="ew", padx=th.PAD)
+        self.fnote.grid(row=4, column=0, sticky="ew", padx=th.PAD)
 
         box = ctk.CTkFrame(f, fg_color=th.SURFACE, border_width=1, border_color=th.BORDER, corner_radius=12)
-        box.grid(row=3, column=0, sticky="nsew", padx=th.PAD, pady=(4, th.PAD))
+        box._dropzone = True
+        box.grid(row=5, column=0, sticky="nsew", padx=th.PAD, pady=(4, th.PAD))
         box.rowconfigure(0, weight=1)
         box.columnconfigure(0, weight=1)
         self.style_tree()
@@ -187,44 +213,197 @@ class FilesMixin:
         m.show(ev.x_root, ev.y_root)
 
     # ------------------------------------------------------------------ operações
+    def dest_dir(self) -> str:
+        v = self.dest_var.get() if hasattr(self, "dest_var") else ""
+        for p, k in DESTS:
+            if T(k) == v:
+                return p
+        return self.fpath
+
     def files_push_pick(self):
-        ps = filedialog.askopenfilenames(parent=self, title=T("files.push"))
+        ps = filedialog.askopenfilenames(parent=self, title=T("files.push"))  # várias de uma vez
         if ps:
-            self.push_files(list(ps), self.fpath)
+            self.push_files(list(ps), self.dest_dir())
+
+    def files_push_folder(self):
+        d = filedialog.askdirectory(parent=self, title=T("push.folder_btn"))
+        if d:
+            self.push_files([d], self.dest_dir())
 
     def files_drop(self, files: list[str]):
-        self.push_files(files, self.fpath)
+        self.push_files(files, self.dest_dir())
 
-    def push_files(self, files: list[str], remote_dir: str):
+    def push_files(self, files: list[str], remote_dir: str | None = None):
+        """Ficheiros e pastas -> fila de envio (em segundo plano; a interface nunca bloqueia)."""
         if not self.need_device():
             return
-        files = [f for f in files if Path(f).exists()]
+        remote_dir = remote_dir or self.dest_dir()
+        files = [f for f in files if f and Path(f).exists()]
         if not files:
+            self.toast(T("push.nothing"), "warn")
             return
-        self.toast(T("files.pushing", n=len(files), dir=remote_dir), "info", 60)
+        if self.pq.running:  # um envio de cada vez: o resto fica na fila
+            self._pq_pending.append((files, remote_dir))
+            self.toast(T("push.queued", n=len(files)), "info", 6)
+            return
+        self.activity_start("push", T("push.preparing"))
 
         def work():
-            res = []
-            for f in files:
-                ok, text = self.adb.push_to(f, remote_dir)
-                res.append((Path(f).name, ok, text))
-            return res
+            plan = pushq.plan_push(files, remote_dir)
+            existing = self.adb.list_names(remote_dir) if plan.tops else set()
+            return plan, existing
 
         def done(res):
-            self.toast("")
+            self.activity_end("push")
             if isinstance(res, Exception):
-                self.dialog(T("dlg.error"), str(res))
+                self.result(False, str(res)[:140])
                 return
-            bad = [r for r in res if not r[1]]
-            if bad:
-                self.dialog(T("dlg.error"), T("files.push_fail", n=len(bad)) + "\n\n" + "\n".join(
-                    "%s: %s" % (n, t.strip().splitlines()[-1] if t.strip() else "?") for n, _, t in bad[:5]))
-            else:
-                self.toast(T("files.pushed", n=len(res), dir=remote_dir), "ok", 6)
-            if self.page == "files" and remote_dir.rstrip("/") == self.fpath.rstrip("/"):
-                self.files_load()
+            plan, existing = res
+            conflicts = {n for n, _ in plan.tops if n in existing}
+            if conflicts:
+                names = ", ".join(sorted(conflicts)[:4]) + (" …" if len(conflicts) > 4 else "")
+                ans = self.dialog(T("push.exists_title"), T("push.exists_msg", names=names, n=len(conflicts), dir=remote_dir),
+                                  [("replace", T("push.replace"), "danger"), ("both", T("push.keep_both"), "primary"),
+                                   ("skip", T("push.skip"), "secondary"), ("cancel", T("btn.cancel"), "ghost")])
+                if ans == "cancel":
+                    return self._pq_next()
+                plan = pushq.apply_policy(plan, conflicts, ans, existing)
+            if plan.skipped:
+                self.toast(T("push.unreadable", n=len(plan.skipped)), "warn")
+            if not any(j.status == "wait" for j in plan.jobs):
+                self.toast(T("push.nothing"), "warn")
+                return self._pq_next()
+            self.pq_begin(plan)
 
         self.bg(work, done)
+
+    def _pq_next(self):
+        if self._pq_pending and not self.pq.running:
+            files, d = self._pq_pending.pop(0)
+            self.push_files(files, d)
+
+    # -- painel de progresso ---------------------------------------------------
+    def build_push_panel(self, f):
+        self.pq_panel = ctk.CTkFrame(f, fg_color=th.SURFACE, border_width=1, border_color=th.BORDER, corner_radius=10)
+        self.pq_panel.grid(row=3, column=0, sticky="ew", padx=th.PAD, pady=(0, 6))
+        pp = self.pq_panel
+        pp.columnconfigure(0, weight=1)
+        self.pq_title = label(pp, "", 13, "bold", anchor="w")
+        self.pq_title.grid(row=0, column=0, sticky="ew", padx=12, pady=(10, 4))
+        self.pq_btn = btn(pp, T("btn.cancel"), self.pq_cancel, "danger", "x", height=th.H_SM, size=12)
+        self.pq_btn.grid(row=0, column=1, padx=(6, 12), pady=(10, 4))
+        self.pq_bar = ctk.CTkProgressBar(pp, height=8, progress_color=th.accent(), fg_color=th.RAISED)
+        self.pq_bar.set(0)
+        self.pq_bar.grid(row=1, column=0, columnspan=2, sticky="ew", padx=12, pady=2)
+        self.pq_stat = label(pp, "", 12, color=th.MUTED, anchor="w")
+        self.pq_stat.grid(row=2, column=0, columnspan=2, sticky="ew", padx=12, pady=(2, 4))
+        self.pq_tree = ttk.Treeview(pp, columns=("size", "st"), style="Apk.Treeview", height=4, selectmode="none")
+        self.pq_tree.heading("#0", text=T("files.name"), anchor="w")
+        self.pq_tree.heading("size", text=T("files.size"), anchor="e")
+        self.pq_tree.heading("st", text=T("push.state"), anchor="w")
+        self.pq_tree.column("#0", width=260, stretch=True)
+        self.pq_tree.column("size", width=90, anchor="e", stretch=False)
+        self.pq_tree.column("st", width=200, anchor="w", stretch=False)
+        self.pq_tree.grid(row=3, column=0, columnspan=2, sticky="ew", padx=(8, 8), pady=(0, 8))
+        self.pq_tree.tag_configure("ok", foreground=th.pick(th.OK))
+        self.pq_tree.tag_configure("fail", foreground=th.pick(th.ERR))
+        self.pq_tree.tag_configure("run", foreground=th.pick(th.accent()))
+        pp.grid_remove()
+
+    def pq_begin(self, plan):
+        if not self.pq.start(plan):
+            return
+        self._pq_shown = []
+        self._pq_gen = self.pq.generation
+        if hasattr(self, "pq_panel"):
+            self.pq_tree.delete(*self.pq_tree.get_children())
+            self.pq_panel.grid()
+            self.pq_btn.configure(text=T("btn.cancel"), command=self.pq_cancel)
+            for i, (name, size, st, txt) in enumerate(self.pq.rows()):
+                self.pq_tree.insert("", "end", iid=str(i), text="  " + name, values=(parsers.human_bytes(size), txt))
+                self._pq_shown.append(txt)
+        self._pq_tick()
+
+    def pq_cancel(self):
+        self.pq.cancel()
+        self.toast(T("push.cancelling"), "warn", 4)
+
+    def pq_close(self):
+        if hasattr(self, "pq_panel") and not self.pq.running:
+            self.pq_panel.grid_remove()
+
+    @staticmethod
+    def _fmt_eta(sec: float | None) -> str:
+        if sec is None:
+            return "—"
+        sec = int(sec)
+        return "%d:%02d" % (sec // 60, sec % 60) if sec < 3600 else "%d:%02d:%02d" % (sec // 3600, sec % 3600 // 60, sec % 60)
+
+    def _pq_tick(self):
+        self._pq_job = None
+        s = self.pq.snapshot()
+        has_ui = hasattr(self, "pq_panel")
+        frac = (s["sent"] / s["total"]) if s["total"] else (1.0 if s["finished"] else 0.0)
+        if s["running"]:
+            head = T("push.progress", i=min(s["finished_n"] + 1, s["n"]), n=s["n"], a=parsers.human_bytes(s["sent"]),
+                     b=parsers.human_bytes(s["total"]))
+            stat = T("push.speed", sp=parsers.human_bytes(s["speed"]), eta=self._fmt_eta(s["eta"]), cur=s["current"])
+            self._activities["push"] = (T("push.activity", i=min(s["finished_n"] + 1, s["n"]), n=s["n"], pct=int(frac * 100),
+                                          sp=parsers.human_bytes(s["speed"])), self.pq.t0)
+            self._ensure_spin()
+            self.render_activity()
+        else:
+            head = T("push.done_head", ok=s["ok"], n=s["n"]) if not s["cancelled"] else T("push.cancelled_head", ok=s["ok"], n=s["n"])
+            stat = T("push.done_stat", t=self._fmt_eta(s["elapsed"]), sp=parsers.human_bytes(s["sent"] / s["elapsed"] if s["elapsed"] else 0),
+                     fail=s["failed"], skip=s["skipped"], dir=s["remote_dir"])
+        if has_ui:
+            self.pq_title.configure(text=head)
+            self.pq_bar.set(min(1.0, frac))
+            self.pq_stat.configure(text=stat)
+            rows = self.pq.rows()
+            cur_iid = None
+            for i, (name, size, status, txt) in enumerate(rows):
+                if i < len(self._pq_shown) and self._pq_shown[i] == txt:
+                    continue
+                try:
+                    if i >= len(self._pq_shown):
+                        self.pq_tree.insert("", "end", iid=str(i), text="  " + name, values=(parsers.human_bytes(size), txt))
+                        self._pq_shown.append(txt)
+                    else:
+                        self.pq_tree.item(str(i), values=(parsers.human_bytes(size), txt))
+                        self._pq_shown[i] = txt
+                    self.pq_tree.item(str(i), tags=(status,))
+                except tk.TclError:
+                    pass
+                if status == "run":
+                    cur_iid = str(i)
+            if cur_iid:
+                try:
+                    self.pq_tree.see(cur_iid)
+                except tk.TclError:
+                    pass
+        if s["running"]:
+            self._pq_job = self.after(250, self._pq_tick)
+            return
+        self._pq_finished(s)
+
+    def _pq_finished(self, s):
+        self.activity_end("push")
+        if hasattr(self, "pq_panel"):
+            self.pq_btn.configure(text=T("btn.close"), command=self.pq_close)
+        d = s["remote_dir"]
+        if s["cancelled"]:
+            self.result(False, T("push.cancelled_head", ok=s["ok"], n=s["n"]))
+        elif s["failed"]:
+            self.result(False, T("push.fail_line", n=s["failed"], ok=s["ok"]))
+            bad = [j for j in self.pq.results() if j.status == "fail"]
+            self.dialog(T("dlg.error"), T("files.push_fail", n=len(bad)) + "\n\n" + "\n".join(
+                "%s: %s" % (j.name, j.err) for j in bad[:8]) + ("\n…" if len(bad) > 8 else ""))
+        else:
+            self.result(True, T("push.ok_line", n=s["ok"], dir=d))
+        if self.page == "files" and d.rstrip("/") == self.fpath.rstrip("/") or (self.page == "files" and d.startswith(self.fpath.rstrip("/") + "/")):
+            self.files_load()
+        self._pq_next()
 
     def files_pull(self):
         sel = self.selected_files()
