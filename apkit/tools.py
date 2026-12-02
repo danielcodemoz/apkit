@@ -5,6 +5,7 @@ import glob
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -46,6 +47,37 @@ def _candidates(name: str) -> list[str]:
 _cache: dict[str, str | None] = {}
 
 
+def resource_dir() -> Path:
+    """Pasta dos ficheiros incluídos (no .exe do PyInstaller ou no repositório)."""
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+    return Path(__file__).resolve().parents[1]
+
+
+def bundle_dir() -> Path | None:
+    """Pasta com o scrcpy + adb incluídos no APKit, se existir."""
+    env = os.environ.get("APKIT_BUNDLE")
+    cands = [Path(env)] if env else []
+    cands += [resource_dir() / "scrcpy", resource_dir() / "third_party" / "scrcpy-bin"]
+    if getattr(sys, "frozen", False):  # ao lado do .exe (zip portátil)
+        cands.append(Path(sys.executable).parent / "scrcpy")
+    for c in cands:
+        if (c / ("scrcpy.exe" if os.name == "nt" else "scrcpy")).is_file() or (c / ("adb.exe" if os.name == "nt" else "adb")).is_file():
+            return c
+    return None
+
+
+def scrcpy_meta() -> dict:
+    import json
+
+    for p in (resource_dir() / "third_party" / "scrcpy.json", resource_dir() / "scrcpy.json"):
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+    return {"name": "scrcpy", "version": "?", "homepage": "https://github.com/Genymobile/scrcpy"}
+
+
 def find_tool(name: str, refresh: bool = False) -> str | None:
     """Procura primeiro no PATH, depois na pasta do WinGet e em sítios comuns."""
     if not refresh and name in _cache and _cache[name]:
@@ -54,6 +86,12 @@ def find_tool(name: str, refresh: bool = False) -> str | None:
     env = os.environ.get("APKIT_" + name.upper())
     if env and os.path.isfile(env):
         found = env
+    if not found:  # 1.º o scrcpy/adb incluídos no APKit
+        b = bundle_dir()
+        if b:
+            cand = b / (name + (".exe" if os.name == "nt" else ""))
+            if cand.is_file():
+                found = str(cand)
     if not found:
         found = shutil.which(name)
     if not found:
