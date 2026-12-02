@@ -393,10 +393,11 @@ class Sparkline(tk.Canvas):
 
 
 class Flow(ctk.CTkFrame):
-    """Fila de controlos que quebra para a linha de baixo quando a largura não chega (nada fica cortado nem sobreposto)."""
+    """Fila de controlos que quebra para a linha de baixo quando a largura não chega (nada fica cortado nem sobreposto).
+    Usa place() com posições calculadas (uma grelha partilharia a largura das colunas entre linhas)."""
 
     def __init__(self, master, gap: int = 6, **kw):
-        super().__init__(master, fg_color="transparent", **kw)
+        super().__init__(master, fg_color="transparent", height=36, **kw)
         self.gap = gap
         self.items: list[tk.Widget] = []
         self._sig = None
@@ -417,20 +418,31 @@ class Flow(ctk.CTkFrame):
         self._job = None
         try:
             width = self.winfo_width()
-            if width <= 1:
+            if width <= 1 or not self.items:
                 return
             sig = (width, tuple(w.winfo_reqwidth() for w in self.items))
             if sig == self._sig:
                 return
             self._sig = sig
-            x = row = col = 0
+            sc = self._get_widget_scaling() or 1.0
+            gap = int(self.gap * sc)
+            x = y = rowh = 0
             for w in self.items:
-                rw = w.winfo_reqwidth() + self.gap
-                if x + rw - self.gap > width and col > 0:
-                    row, col, x = row + 1, 0, 0
-                w.grid(row=row, column=col, padx=(0, self.gap), pady=(0, self.gap // 2), sticky="w")
-                x += rw
-                col += 1
+                if w.winfo_reqwidth() > width and isinstance(w, ctk.CTkButton) and not getattr(w, "_wrapped", False):
+                    # botão mais largo que a linha: o texto passa para duas linhas em vez de ser cortado
+                    w._wrapped = True
+                    try:
+                        w._text_label.configure(wraplength=max(width - int(70 * sc), 80), justify="left")
+                        w.configure(height=max(int(w.cget("height")), 46), width=max(int(width / sc) - 8, 60))
+                    except Exception:
+                        pass
+                rw, rh = w.winfo_reqwidth(), w.winfo_reqheight()
+                if x > 0 and x + rw > width:
+                    x, y, rowh = 0, y + rowh + gap // 2 + 2, 0
+                w.place(x=x / sc, y=y / sc)  # o CTk volta a multiplicar pela escala
+                x += rw + gap
+                rowh = max(rowh, rh)
+            self.configure(height=int((y + rowh) / sc) + 2)
         except tk.TclError:
             pass
 

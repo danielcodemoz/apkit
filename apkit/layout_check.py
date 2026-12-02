@@ -94,8 +94,12 @@ def check(root, min_overlap: int = 6) -> list[str]:
                 cx0, cy0, cx1, cy1 = _clip_chain(w, root)
                 full = (x1 - x0) * (y1 - y0)
                 vis = max(cx1 - cx0, 0) * max(cy1 - cy0, 0)
-                if full > 100 and vis < full * 0.9 and not _in_scroll(w, vertical_ok=True):
-                    issues.append("cortado por um contentor %s (%d%% visível)" % (_name(w), 100 * vis // full))
+                if _in_scroll(w, vertical_ok=True):  # com scroll só interessa o corte na horizontal
+                    cy0, cy1 = y0, y1
+                    cx0, cx1 = _clip_chain(w, root)[0], _clip_chain(w, root)[2]
+                    full, vis = (x1 - x0), max(cx1 - cx0, 0)
+                if full > 20 and vis < full * 0.95:
+                    issues.append("cortado por um contentor %s (%d%% visível) x=%d..%d clip=%d..%d" % (_name(w), 100 * vis // full, x0, x1, cx0, cx1))
 
     def _in_scroll(w, vertical_ok=False):
         p = w.master

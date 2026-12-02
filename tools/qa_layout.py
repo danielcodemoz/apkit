@@ -80,6 +80,19 @@ for page in ("device", "apps", "errors", "files", "settings"):
     unpost(app)
     pump(0.2)
     issues = layout_check.check(app)
+    if os.environ.get("QA_DEBUG") and issues:
+        from apkit.widgets import Flow
+
+        def flows(w):
+            for c in w.winfo_children():
+                if isinstance(c, Flow):
+                    print("   FLOW", c.winfo_width(), c.winfo_rootx(), c._sig, c._job, [(i.winfo_rootx() - c.winfo_rootx(), i.winfo_width(), i.winfo_reqwidth()) for i in c.items], flush=True)
+                    c._sig = None
+                    c.relayout()
+                    app.update()
+                    print("   AFTER", c.winfo_width(), [(i.winfo_rootx() - c.winfo_rootx(), i.winfo_width()) for i in c.items], flush=True)
+                flows(c)
+        flows(app.pages[page])
     ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).crop(
         (app.winfo_rootx(), app.winfo_rooty(), app.winfo_rootx() + app.winfo_width(), app.winfo_rooty() + app.winfo_height())
     ).save(OUT / ("%s-%s%s%s.png" % (tag, page, "-mirror" if MIRROR else "", "-" + THEME if THEME else "")))
