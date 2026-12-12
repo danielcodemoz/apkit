@@ -2,10 +2,14 @@ name: build
 
 on:
   push:
-    branches: [main, "feat/**"]
+    branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -41,6 +45,8 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1920x1200x24" python -m pytest -q
 
   build:
+    # Packaging is deliberate; PRs still test Windows and Linux.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     name: .exe (Windows)
     needs: test
     runs-on: windows-latest
@@ -119,12 +125,14 @@ jobs:
         with:
           name: APKit-windows-x64
           path: APKit-windows-x64.zip
+          retention-days: 7
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
           name: selfcheck
           path: selfcheck.json
+          retention-days: 7
       - name: Publicar a release com o zip (só em tags vN.N.N)
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
