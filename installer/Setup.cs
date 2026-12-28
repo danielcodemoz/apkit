@@ -1,0 +1,174 @@
+using System;
+using System.IO;
+using System.Diagnostics;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Threading.Tasks;
+using Microsoft.Win32;
+
+sealed class Setup : Form {
+    static readonly Color Pine = Color.FromArgb(6,73,65);
+    const string Key = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\DanielPro.APKit";
+    readonly Panel page = new Panel();
+    readonly Button next = new Button(), back = new Button();
+    readonly Label title = new Label(), stage = new Label();
+    readonly TextBox folder = new TextBox();
+    readonly CheckBox shortcut = new CheckBox(), launch = new CheckBox();
+    int step;
+    bool busy;
+    static string Self {get {return Application.ExecutablePath;}}
+    static string App(string dir){return Path.Combine(dir,"APKit.exe");}
+    static string Link(string dir){return Path.Combine(dir,"APKit.lnk");}
+    static string Programs {get{return Environment.GetFolderPath(Environment.SpecialFolder.Programs);}}
+    static string Desk {get{return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);}}
+    static string Here {get{return Path.GetDirectoryName(Self);}}
+    static string Installed(){
+        using(var k=Registry.CurrentUser.OpenSubKey(Key))
+            return k==null?null:k.GetValue("InstallLocation") as string;
+    }
+    static void CreateLink(string parent,string dir) {
+        if(File.Exists(Link(parent)))return;
+        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        dynamic lnk=shell.CreateShortcut(Link(parent));
+        lnk.TargetPath=App(dir);
+        lnk.WorkingDirectory=dir;
+        lnk.Description="APKit 0.2.6 • DanielPro";
+        lnk.Save();
+    }
+    static void RemoveLink(string parent,string dir) {
+        if(!File.Exists(Link(parent)))return;
+        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        dynamic lnk=shell.CreateShortcut(Link(parent));
+        if(lnk.Description=="APKit 0.2.6 • DanielPro" && string.Equals(lnk.TargetPath,App(dir),StringComparison.OrdinalIgnoreCase))File.Delete(Link(parent));
+    }
+    static string Uninstaller(string dir){return Path.Combine(dir,"APKit-Remover.exe");}
+    static void Register(string dir,bool desktop) {
+        File.Copy(Self,Uninstaller(dir),false);
+        using(var k=Registry.CurrentUser.CreateSubKey(Key)){
+            k.SetValue("DisplayName","APKit");
+            k.SetValue("DisplayVersion","0.2.6");
+            k.SetValue("Publisher","DanielPro");
+            k.SetValue("DisplayIcon",App(dir));
+            k.SetValue("InstallLocation",dir);
+            k.SetValue("UninstallString","\""+Uninstaller(dir)+"\" --remove");
+        }
+        CreateLink(Programs,dir);
+        if(desktop)CreateLink(Desk,dir);
+    }
+    static bool Same(string x,string y){return String.Equals(x,y,StringComparison.OrdinalIgnoreCase);}
+    static void Uninstall() {
+        var dir=Installed();
+        if(dir==null || !Same(Self,Uninstaller(dir)))return;
+        if(MessageBox.Show("Retirar o APKit e os atalhos? Os ficheiros pessoais serão preservados.","APKit",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+        if(Payload.Run(new[]{"remove",dir})!=0) {
+            MessageBox.Show("Feche o APKit e confirme que o ZIP verificado continua na pasta.","APKit");
+            return;
+        }
+        RemoveLink(Programs,dir);
+        RemoveLink(Desk,dir);
+        Registry.CurrentUser.DeleteSubKey(Key,false);
+        MessageBox.Show("Aplicação removida. Pode apagar o ficheiro APKit-Remover.exe que ficou na pasta.","APKit");
+    }
+    [STAThread] static void Main(string[] args) {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        try {
+            if(args.Length==1 && args[0]=="--remove"){Uninstall();return;}
+            if(Installed()!=null){MessageBox.Show("O APKit já está instalado. Remova-o em Aplicações instaladas antes de voltar a instalar.","APKit");return;}
+            Application.Run(new Setup());
+        } catch(Exception e){MessageBox.Show(e.Message,"APKit",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+    }
+    static T Place<T>(Control panel,T c,string caption,int x,int y,int w,int h) where T:Control {
+        c.Text=caption;
+        c.SetBounds(x,y,w,h);
+        panel.Controls.Add(c);
+        return c;
+    }
+    public Setup(){
+        Text="APKit   /   Instalação";
+        Icon=Icon.ExtractAssociatedIcon(Self);
+        StartPosition=FormStartPosition.CenterScreen;
+        FormBorderStyle=FormBorderStyle.FixedDialog;
+        MaximizeBox=false;
+        Font=new Font("Segoe UI",10);
+        ClientSize=new Size(700,416);
+        ForeColor=Pine;
+        BackColor=Color.FromArgb(253,252,245);
+        var rail=Place(this,new Panel(),"",0,0,202,416);
+        rail.BackColor=Pine;
+        rail.BackgroundImage=Image.FromStream(typeof(Setup).Assembly.GetManifestResourceStream("apkit.bmp"));
+        rail.BackgroundImageLayout=ImageLayout.Stretch;
+        Place(this,stage,"",232,36,425,27).ForeColor=Color.FromArgb(115,78,5);
+        Place(this,title,"",230,65,448,48).Font=new Font("Segoe UI",18,FontStyle.Bold);
+        Place(this,page,"",234,124,435,190);
+        Place(this,back,"Voltar",382,345,120,42);
+        Place(this,next,"Avançar",518,345,150,42);
+        next.BackColor=Pine;next.ForeColor=Color.White;
+        next.FlatStyle=back.FlatStyle=FlatStyle.Flat;
+        next.FlatAppearance.BorderSize=0;
+        back.Click+=(s,e)=>ShowStep(step-1);
+        next.Click+=(s,e)=>Advance();
+        AcceptButton=next;
+        FormClosing+=(s,e)=>{if(busy)e.Cancel=true;};
+        folder.Text=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","APKit");
+        launch.Checked=true;
+        ShowStep(0);
+    }
+    void Note(string text){Place(page,new Label(),text,0,0,434,105);}
+    void ShowStep(int n){
+        step=n;
+        page.Controls.Clear();
+        title.Text=new[]{"Bem-vindo ao APKit","Destino e atalhos","Tudo pronto?","A instalar…","Instalação concluída"}[step];
+        stage.Text="0"+(step+1)+"   /   05      APKit 0.2.6";
+        back.Visible=n==1 || n==2;
+        next.Enabled=n!=3;
+        next.Text=n==2?"Instalar":n==4?"Concluir":"Avançar";
+        if(n==0) {
+            Note("Teste aplicações Android no seu PC com um dispositivo autorizado.\r\n\r\nO assistente verifica o ZIP oficial (33,5 MB) antes de instalar para o seu utilizador.");
+            Place(page,new Label(),"Requer Internet ou o ZIP original ao lado do instalador. Reserve 160 MB de espaço livre.",0,112,430,70);
+        }else if(n==1) {
+            Place(page,new Label(),"Pasta nova para o APKit",0,0,410,28);
+            Place(page,folder,folder.Text,0,36,312,33);
+            Place(page,new Button(),"Procurar…",319,32,112,36).Click+=(s,e)=>{
+                using(var dialog=new FolderBrowserDialog()){
+                    dialog.Description="Escolha a pasta onde será criada a subpasta APKit";
+                    if(dialog.ShowDialog()==DialogResult.OK)folder.Text=Path.Combine(dialog.SelectedPath,"APKit");
+                }
+            };
+            Place(page,shortcut,"Criar atalho no ambiente de trabalho",0,83,420,32);
+            Place(page,new Label(),"Será criado um atalho no menu Iniciar.",0,129,425,45);
+        }else if(n==2) {
+            Note("APKit, ADB, scrcpy e licenças\r\n"+folder.Text);
+            Place(page,new Label(),"Atalhos   /   Iniciar"+(shortcut.Checked?" e ambiente de trabalho":"")+"\r\nO ZIP verificado é mantido para a desinstalação.",0,108,430,80);
+        }else if(n==3) {
+            Note("A obter o pacote, verificar o código SHA-256 e extrair os componentes. Aguarde.");
+            Place(page,new ProgressBar(),"",0,105,432,14).Style=ProgressBarStyle.Marquee;
+        }else {
+            Note("Encontra o APKit no menu Iniciar.\r\n\r\nLigue apenas dispositivos que tem autorização para utilizar.");
+            Place(page,launch,"Abrir o APKit agora",0,115,395,40);
+        }
+    }
+    async void Advance(){
+        if(busy)return;
+        try {
+            if(step==4){
+                if(launch.Checked)Process.Start(new ProcessStartInfo(App(folder.Text)){WorkingDirectory=folder.Text});
+                Close();return;
+            }
+            if(step==1){
+                if(!Path.IsPathRooted(folder.Text) || Path.GetPathRoot(folder.Text).Length!=3)throw new IOException("Escolha uma pasta local.");
+                folder.Text=Path.GetFullPath(folder.Text).TrimEnd('\\');
+                if(Directory.Exists(folder.Text)||File.Exists(folder.Text))throw new IOException("Escolha uma pasta que ainda não exista.");
+            }
+            if(step!=2){ShowStep(step+1);return;}
+            var dir=folder.Text;
+            busy=true;
+            ShowStep(3);
+            int result=await Task.Run(()=>Payload.Run(new[]{"install",dir,Here}));
+            if(result!=0)throw new IOException(result==3?"O ZIP não corresponde à versão oficial 0.2.6.":result==4?"Não foi possível descarregar o ZIP. Verifique a ligação.":"Verifique a pasta de destino, as permissões e o espaço livre.");
+            Register(dir,shortcut.Checked);
+            ShowStep(4);
+        }catch(Exception e){MessageBox.Show(e.Message,"APKit");if(step==3)ShowStep(1);}
+        finally{busy=false;}
+    }
+}
