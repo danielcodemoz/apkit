@@ -40,7 +40,7 @@ def app(tmp_path, monkeypatch):
     from ui_helpers import seed_sample_apps
 
     seed_sample_apps(tmp_path)
-    a = ui.App()
+    a = ui.App(restore_apps=True)
     yield a
     try:
         a._on_close()

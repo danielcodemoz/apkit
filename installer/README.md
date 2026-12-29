@@ -1,5 +1,5 @@
 # APKit para Windows x64
 
-Execute `./build.ps1` com PowerShell no Windows com .NET Framework 4.8. O EXE resultante é um instalador por utilizador. Publique-o em /downloads/APKit-0.2.6-Setup-x64.exe apenas após validar a instalação numa máquina de teste. O assistente procura APKit-windows-x64.zip ao lado do EXE e, se não existir, obtém o ZIP oficial via HTTPS. Só aceita o SHA-256 da versão 0.2.6.
+Após validar o ZIP portátil da mesma versão, execute `./build.ps1 -Archive caminho\APKit-windows-x64.zip` no Windows com .NET Framework 4.8. O assistente 0.2.7 inclui o pacote e confirma o SHA-256 na instalação e na remoção. Não requer rede. A capa é desenhada no próprio painel à resolução do ecrã.
 
-`./test.ps1` testa o motor com um ZIP sintético numa pasta temporária de teste. Não altera o registo do Windows. O ZIP serve para comparar os ficheiros durante a remoção. A desinstalação conserva os dados do utilizador, os ficheiros alterados e o próprio desinstalador. Uma versão futura exige actualizar a versão, o URL e o resumo SHA-256 em conjunto.
+`./test.ps1` valida a extracção, integridade, protecção contra sobreposição e a preservação dos ficheiros alterados numa pasta de teste, sem escrever no registo do Windows. O assistente exige uma pasta nova. Para experimentar sem remover uma instalação anterior, use o ZIP portátil noutra pasta.

@@ -4,6 +4,7 @@ from __future__ import annotations
 _lang = "pt"
 
 S: dict[str, dict[str, str]] = {
+    "apps.resume": {"pt": "Abrir lista anterior", "en": "Open previous list"},
     # ---- estado do telemóvel
     "st.connected": {"pt": "{name} ligado", "en": "{name} connected"},
     "st.none": {"pt": "Sem telemóvel", "en": "No phone"},

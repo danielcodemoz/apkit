@@ -55,7 +55,7 @@ def make_app(tmp_path, monkeypatch, scrcpy=None, adb_log=True, seed=True):
         seed_sample_apps(tmp_path)
     tools._cache.clear()
     tools._ver_cache.clear() if hasattr(tools, "_ver_cache") else None
-    return ui.App()
+    return ui.App(restore_apps=seed)
 
 
 def close_app(a):

@@ -119,6 +119,19 @@ class Config:
     selected: str = ""
     last_tab: str = "apps"
 
+    previous_apps: list[AppEntry] = field(default_factory=list, init=False, repr=False)
+
+    def begin_session(self):
+        """Uma sessão nova não abre nem inspecciona os ficheiros da anterior."""
+        self.previous_apps, self.apps = self.apps, []
+        self.selected = ""
+
+    def restore_previous(self):
+        resumed = [a for a in self.previous_apps if not self.find(a.package)]
+        self.apps.extend(resumed)
+        self.previous_apps.clear()
+        return resumed
+
     def find(self, package: str) -> AppEntry | None:
         for a in self.apps:
             if a.package == package:
@@ -145,7 +158,9 @@ class Config:
     # ------------------------------------------------------------------
     def to_json(self) -> dict:
         d = {k: getattr(self, k) for k in SETTING_DEFAULTS}
+        active = {a.package for a in self.apps}
         d["apps"] = [asdict(a) for a in self.apps]
+        d["apps"].extend(asdict(a) for a in self.previous_apps if a.package not in active)
         return d
 
     @classmethod

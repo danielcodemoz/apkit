@@ -48,6 +48,15 @@ class DeviceMixin:
         sc.columnconfigure((0, 1), weight=1, uniform="c")
         self.dev_scroll = sc
 
+        self.info_vals = {}
+        self.live_bars = {}
+        self.spark = {}
+        self.defer_build(f, [lambda: self._build_device_info(sc), lambda: self._build_live(sc),
+                             lambda: self._build_device_mid(sc), lambda: self._build_device_tail(sc)])
+        self.register_drop(f)
+        self.render_device()
+
+    def _build_device_info(self, sc):
         # --- informação
         c1, b1 = self._section(sc, T("dev.info"), "device")
         c1.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
@@ -63,6 +72,10 @@ class DeviceMixin:
             v.grid(row=i, column=1, sticky="w", padx=14, pady=2)
             self.info_vals[k] = v
 
+        self.render_device()
+        self.register_drop(c1)
+
+    def _build_live(self, sc):
         # --- estado ao vivo
         c2, b2 = self._section(sc, T("dev.live"), "pulse")
         c2.grid(row=0, column=1, sticky="nsew", padx=6, pady=6)
@@ -95,9 +108,8 @@ class DeviceMixin:
             self.spark[k] = sp
         btn(b2, T("dev.snapshot"), self.cpu_snapshot, "ghost", "pulse", height=28, size=12).pack(anchor="w", pady=(8, 0))
 
-        self.defer_build(f, [lambda: self._build_device_mid(sc), lambda: self._build_device_tail(sc)])
-        self.register_drop(f)
         self.render_device()
+        self.register_drop(c2)
 
     def _build_device_mid(self, sc):
         """Interruptores rápidos e testes/predefinições (construídos logo a seguir ao resto: ver App.defer_build)."""
@@ -237,6 +249,8 @@ class DeviceMixin:
         col, title, hint = self.status_summary()
         self.dev_sub.configure(text=title + " · " + hint)
         self.dev_pick_btn.configure(state="normal" if len([d for d in self.devices if d.ready]) > 1 else "disabled")
+        if not self.info_vals:
+            return
         vals = {
             "model": "%s (%s)" % (i.get("name", "—"), i.get("model", "?")) if i else "—",
             "android": "Android %s · API %s" % (i.get("android", "?"), i.get("sdk", "?")) if i else "—",
@@ -247,6 +261,8 @@ class DeviceMixin:
         }
         for k, v in vals.items():
             self.info_vals[k].configure(text=v)
+        if not self.live_bars:
+            return
         lv = self.live
         if "level" in lv:
             bar, txt = self.live_bars["bat"]

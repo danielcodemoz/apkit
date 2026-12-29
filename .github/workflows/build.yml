@@ -65,10 +65,10 @@ jobs:
         run: python -m apkit.icon build/apkit.ico
       - name: Descarregar o scrcpy fixado e verificar o SHA-256
         run: python tools/fetch_scrcpy.py third_party/scrcpy-bin
-      - name: PyInstaller (um único .exe, sem consola)
+      - name: PyInstaller (pasta pronta a executar, sem descompressão no arranque)
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name APKit `
+          pyinstaller --noconfirm --clean --onedir --exclude-module numpy --windowed --name APKit `
             --icon build/apkit.ico `
             --collect-all customtkinter --collect-all tkinterdnd2 `
             --add-data "third_party/scrcpy.json;third_party" `
@@ -79,20 +79,20 @@ jobs:
       - name: Verificar os ícones embutidos no .exe (10 tamanhos, iguais ao .ico do APKit)
         run: |
           python -m pip install pefile
-          python tools/check_exe_icon.py dist/APKit.exe
+          python tools/check_exe_icon.py dist/APKit/APKit.exe
       - name: Autoverificação (scrcpy+adb incluídos, licenças, interface)
         shell: pwsh
         run: |
-          Copy-Item third_party/scrcpy-bin dist/scrcpy -Recurse
+          Copy-Item third_party/scrcpy-bin dist/APKit/scrcpy -Recurse
           $out = Join-Path $PWD "selfcheck.json"
-          $p = Start-Process -FilePath (Resolve-Path dist/APKit.exe) -ArgumentList "--selfcheck", $out -PassThru
+          $p = Start-Process -FilePath (Resolve-Path dist/APKit/APKit.exe) -ArgumentList "--selfcheck", $out -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Error "selfcheck excedeu 120 s"; exit 1 }
           if (Test-Path $out) { Get-Content $out } else { Write-Error "sem selfcheck.json"; exit 1 }
           if ($p.ExitCode -ne 0) { Write-Error "selfcheck falhou ($($p.ExitCode))"; exit 1 }
       - name: Teste de arranque do .exe
         shell: pwsh
         run: |
-          $exe = Resolve-Path dist/APKit.exe
+          $exe = Resolve-Path dist/APKit/APKit.exe
           Write-Host ("Tamanho: {0:N1} MB" -f ((Get-Item $exe).Length / 1MB))
           $p = Start-Process -FilePath $exe -PassThru
           Start-Sleep -Seconds 12
@@ -105,9 +105,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path pack | Out-Null
-          Copy-Item dist/APKit.exe pack/
+          Copy-Item dist/APKit/* pack/ -Recurse
           Copy-Item build/apkit.ico pack/APKit.ico
-          Copy-Item third_party/scrcpy-bin pack/scrcpy -Recurse
           New-Item -ItemType Directory -Force -Path pack/LICENSES | Out-Null
           Copy-Item third_party/licenses/* pack/LICENSES/
           Copy-Item NOTICE, THIRD-PARTY-NOTICES.md pack/
@@ -120,11 +119,18 @@ jobs:
           foreach ($f in "APKit.exe", "APKit.ico", "scrcpy/scrcpy.exe", "scrcpy/adb.exe", "scrcpy/scrcpy-server", "scrcpy/LICENSE.txt", "NOTICE", "THIRD-PARTY-NOTICES.md", "LICENSES/scrcpy-LICENSE-Apache-2.0.txt") {
             if (-not (Test-Path (Join-Path zipcheck $f))) { Write-Error "falta no zip: $f"; exit 1 }
           }
+      - name: Validar e compilar assistente offline
+        shell: pwsh
+        run: |
+          ./installer/test.ps1
+          ./installer/build.ps1
       - uses: actions/upload-artifact@v4
         continue-on-error: true   # a quota de artefactos do repositório pode estar cheia: não deve travar a release
         with:
           name: APKit-windows-x64
-          path: APKit-windows-x64.zip
+          path: |
+            APKit-windows-x64.zip
+            installer/APKit-0.2.7-Setup-x64.exe
           retention-days: 7
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -141,5 +147,5 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: |
           python tools/release_notes.py "$env:GITHUB_REF_NAME" | Out-File -Encoding utf8 notes.md
-          gh release create "$env:GITHUB_REF_NAME" APKit-windows-x64.zip --repo "$env:GITHUB_REPOSITORY" --title "APKit $env:GITHUB_REF_NAME" --notes-file notes.md
+          gh release create "$env:GITHUB_REF_NAME" APKit-windows-x64.zip installer/APKit-0.2.7-Setup-x64.exe --repo "$env:GITHUB_REPOSITORY" --title "APKit $env:GITHUB_REF_NAME" --notes-file notes.md
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

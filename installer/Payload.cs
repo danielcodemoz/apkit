@@ -1,13 +1,11 @@
 using System;
 using System.IO;
 using System.IO.Compression;
-using System.Net;
 using System.Security.Cryptography;
 using System.Collections.Generic;
 
 internal static class Payload {
-    const string Digest="3c3d07839fc70a56fd3dc614f61f4d97e0d4aadab67ad7d76690d8234e81686e";
-    const string Url="https://apkit.danielpro.dev/downloads/APKit-windows-x64.zip";
+    const string Digest="PACKAGE_SHA256";
     static string Hash(Stream input) {
         using(var sha=SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(input)).Replace("-","").ToLowerInvariant();
     }
@@ -60,7 +58,7 @@ internal static class Payload {
         try {
             string root=Path.GetFullPath(args[1]).TrimEnd('\\');
             CheckParent(root);
-            string archive=Path.Combine(root,"APKit-0.2.6.zip");
+            string archive=Path.Combine(root,"APKit-0.2.7.zip");
             if(args[0]=="remove") {
                 using(var f=File.OpenRead(archive)) Unpack(root,f,true);
                 File.Delete(archive);
@@ -69,13 +67,11 @@ internal static class Payload {
             if(args[0]!="install" || args.Length!=3 || Directory.Exists(root) || File.Exists(root)) return 2;
             string stage=root+"-"+Guid.NewGuid().ToString("N");
             Directory.CreateDirectory(stage);
-            archive=Path.Combine(stage,"APKit-0.2.6.zip");
+            archive=Path.Combine(stage,"APKit-0.2.7.zip");
             try {
-                var local=Path.Combine(args[2],"APKit-windows-x64.zip");
-                if(File.Exists(local)) File.Copy(local,archive,false);
-                else {
-                    ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
-                    using(var web=new WebClient()) web.DownloadFile(Url,archive);
+                using(var input=typeof(Payload).Assembly.GetManifestResourceStream("APKit.zip")) {
+                    if(input==null) throw new InvalidDataException("Missing package");
+                    using(var output=File.Create(archive)) input.CopyTo(output);
                 }
                 using(var f=File.OpenRead(archive)) Unpack(stage,f,false);
                 Directory.Move(stage,root);
@@ -85,6 +81,6 @@ internal static class Payload {
                 if(Directory.Exists(stage) && Directory.GetFileSystemEntries(stage).Length==0) Directory.Delete(stage);
                 throw;
             }
-        } catch(InvalidDataException){return 3;}catch(WebException){return 4;}catch(Exception){return 5;}
+        } catch(InvalidDataException){return 3;}catch(Exception){return 5;}
     }
 }

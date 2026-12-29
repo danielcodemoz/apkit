@@ -16,14 +16,14 @@ $dest=Join-Path $dir 'App'
 function Test-Package([string]$code,[int]$expected,[string]$mode) {
     $probe=Join-Path $dir 'probe.exe'
     [IO.File]::WriteAllText("$dir\probe.cs",$code)
-    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /out:$probe /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "$dir\probe.cs"
+    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /out:$probe "/resource:$pkg,APKit.zip" /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "$dir\probe.cs"
     if($LASTEXITCODE){throw 'Compile'}
     & $probe $mode $dest $dir
     if($LASTEXITCODE -ne $expected){throw "Expected $expected got $LASTEXITCODE"}
 }
 Test-Package $src 3 install
 if(Test-Path $dest){throw 'Accepted unknown package'}
-$demo=$src -replace '(?<=Digest=")[0-9a-f]{64}',(Get-FileHash $pkg).Hash.ToLowerInvariant()
+$demo=$src -replace 'PACKAGE_SHA256',(Get-FileHash $pkg).Hash.ToLowerInvariant()
 Test-Package $demo 0 install
 if(!(Test-Path "$dest\scrcpy\adb.exe")){throw 'Missing file'}
 Test-Package $demo 2 install

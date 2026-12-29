@@ -45,7 +45,7 @@ def app(tmp_path, monkeypatch):
     from ui_helpers import seed_sample_apps
 
     seed_sample_apps(tmp_path)
-    a = ui.App()
+    a = ui.App(restore_apps=True)
     a.cfg.mirror_auto_open = False
     assert wait_until(a, lambda: a.device_ready and a._splash is None, 40)
     yield a
