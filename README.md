@@ -1,12 +1,14 @@
 # APKit
 
-**Testar apps Android no telemóvel real, sem linhas de comandos.** O APKit é uma aplicação portátil para Windows
-(`APKit.exe`, sem instalador e sem direitos de administrador) que usa o `adb` e o `scrcpy` por baixo. A janela abre
+**Testar apps Android no telemóvel real, sem linhas de comandos.** O APKit está disponível em ZIP portátil e instalador offline para Windows
+(`APKit.exe`, sem direitos de administrador) que usa o `adb` e o `scrcpy` por baixo. A janela abre
 **maximizada**, depois de um ecrã de arranque animado, com separadores em cima (**Dispositivo · Apps · Erros · Ficheiros**
 e a roda das **Definições**) e, à direita, a coluna do **ecrã do telemóvel** (botão «Abrir ecrã», estado visível e barra de botões)
 que podes mostrar ou ocultar. Por omissão o ecrã abre na **janela do scrcpy** (o caminho provado da v0.1); o modo incorporado é opcional/experimental.
 
-> v0.2.4 · [CHANGELOG](CHANGELOG.md) · scrcpy 5.0.1 (Genymobile, Apache-2.0) e adb vêm **incluídos** no zip.
+O separador **Apps** começa vazio. **Abrir lista anterior** recupera as entradas guardadas sem pesquisar em Documentos ou Transferências. Para a versão portátil, extraia a pasta inteira, incluindo `_internal` e `scrcpy`, antes de abrir o executável.
+
+> v0.2.7 · [CHANGELOG](CHANGELOG.md) · scrcpy 5.0.1 (Genymobile, Apache-2.0) e adb vêm **incluídos** no zip.
 
 ## Como usar (português)
 

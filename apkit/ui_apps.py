@@ -116,7 +116,15 @@ class AppCard(ctk.CTkFrame):
         app, e = self.app, self.entry
         pkg = e.package
         sel = app.cfg.selected == pkg
-        self.configure(border_color=th.accent() if sel else th.BORDER, border_width=2 if sel else 1)
+        if getattr(self, "_selected", None) != sel:
+            self.configure(border_color=th.accent() if sel else th.BORDER, border_width=2 if sel else 1)
+            self._selected = sel
+        exists = bool(e.apk and Path(e.apk).exists())
+        state = (e.fav, e.apk, exists, app.device_ready, app.pkg_info.get(pkg), app.apk_info.get(pkg),
+                 app.busy.get(pkg), app.is_running(pkg), app._theme_gen)
+        if getattr(self, "_card_state", None) == state:
+            return
+        self._card_state = state
         self.star.configure(image=icons.icon("star_fill" if e.fav else "star", "star" if e.fav else "faint", 18))
         for w in self.badges.winfo_children():
             w.destroy()
@@ -147,7 +155,7 @@ class AppCard(ctk.CTkFrame):
                                      (T("card.not_installed") if app.device_ready else T("card.phone_unknown"))))
         if not e.apk:
             self.v_apk.configure(text=T("card.apk_none"))
-        elif not Path(e.apk).exists():
+        elif not exists:
             self.v_apk.configure(text=T("card.apk_missing"), text_color=th.WARN)
         elif bundle.is_bundle(e.apk):
             self.v_apk.configure(text=T("card.apk_bundle", name=Path(e.apk).name), text_color=th.MUTED)
@@ -156,7 +164,7 @@ class AppCard(ctk.CTkFrame):
         else:
             self.v_apk.configure(text=T("card.apk_unreadable"), text_color=th.WARN)
         ready = app.device_ready and not busy
-        self.b_install.configure(state="normal" if (e.apk and Path(e.apk).exists() and ready) else "disabled",
+        self.b_install.configure(state="normal" if (exists and ready) else "disabled",
                                  text=T("btn.install") if not busy else self.b_install.cget("text"))
         if busy:
             self.update_busy()
@@ -209,6 +217,10 @@ class AppsMixin:
         opt.grid(row=1, column=0, sticky="ew", padx=th.PAD, pady=(4, 6))
         self.dg_var = tk.BooleanVar(value=self.cfg.allow_downgrade)
         switch(opt, T("opt.downgrade"), self.dg_var, command=self.on_dg).pack(side="left")
+        if self.cfg.previous_apps:
+            self.resume_button = btn(opt, T("apps.resume"), self.restore_previous_apps,
+                                     "secondary", height=th.H_MD)
+            self.resume_button.pack(side="right")
         self.cards_frame = ctk.CTkScrollableFrame(f, fg_color="transparent", corner_radius=0)
         self.cards_frame.grid(row=2, column=0, sticky="nsew", padx=(th.PAD - 6, th.PAD - 14), pady=(0, 4))
         self.cards_frame.columnconfigure(0, weight=1)
@@ -287,9 +299,42 @@ class AppsMixin:
         self.render_checklist()
 
     # ------------------------------------------------------------------ APKs
+    def restore_previous_apps(self):
+        self.resume_button.destroy()
+        self.cfg.restore_previous()
+        self.render_cards()
+        self.select_app(self.cfg.selected or (self.cfg.apps[0].package if self.cfg.apps else ""))
+        self.load_apk_infos()
+        self._versions_due = 0
+        self._wake.set()
+
     def load_apk_infos(self):
-        for e in self.cfg.apps:
-            self.load_apk_info(e)
+        self._read_generation = generation = getattr(self, "_read_generation", 0) + 1
+        pending = [(e, e.apk) for e in self.cfg.apps if e.apk and not bundle.is_bundle(e.apk)]
+        if not pending:
+            return
+
+        def read():
+            results = []
+            for entry, path in pending:
+                if self._stop.is_set() or generation != self._read_generation:
+                    break
+                try:
+                    info = read_apk(path)
+                except (ApkError, OSError):
+                    info = None
+                results.append((entry, path, info))
+            return results
+
+        def apply(results):
+            if isinstance(results, Exception) or generation != self._read_generation:
+                return
+            for entry, path, info in results:
+                if self.cfg.find(entry.package) is entry and entry.apk == path:
+                    self.apk_info[entry.package] = info
+            self.refresh_cards()
+
+        self.bg(read, apply)
 
     def load_apk_info(self, e: cfgmod.AppEntry):
         self.apk_info.pop(e.package, None)
@@ -332,6 +377,7 @@ class AppsMixin:
         self.add_entry(cfgmod.AppEntry(res["name"] or res["package"].split(".")[-1], res["package"], res["apk"]))
 
     def add_entry(self, e: cfgmod.AppEntry):
+        self.cfg.previous_apps = [a for a in self.cfg.previous_apps if a.package != e.package]
         self.cfg.apps.append(e)
         self.save_cfg()
         self.load_apk_info(e)
@@ -344,6 +390,7 @@ class AppsMixin:
         if self.dialog(T("dlg.remove_title"), T("dlg.remove_msg", name=e.name),
                        [("yes", T("btn.remove"), "danger"), ("no", T("btn.cancel"), "ghost")]) != "yes":
             return
+        self.cfg.previous_apps = [a for a in self.cfg.previous_apps if a.package != e.package]
         self.cfg.apps = [a for a in self.cfg.apps if a.package != e.package]
         if self.cfg.selected == e.package:
             self.cfg.selected = self.cfg.apps[0].package if self.cfg.apps else ""
@@ -412,13 +459,19 @@ class AppsMixin:
         if q is None:
             q = self._drop_q = []
         starting = not q
-        q.extend(todo)
-        if starting:
+        for widget in todo:
+            if not getattr(widget, "_apkit_drop_queued", False):
+                widget._apkit_drop_queued = True
+                q.append(widget)
+        if starting and q:
             self.after(1, self._drop_step)
 
     def _drop_step(self):
         q = self._drop_q
+        deadline = time.perf_counter() + 0.008
         for _ in range(12):
+            if time.perf_counter() >= deadline:
+                break
             if not q:
                 return
             x = q.pop(0)
@@ -429,9 +482,9 @@ class AppsMixin:
                     x.dnd_bind("<<DropEnter>>", self.on_drop_enter)
                     x.dnd_bind("<<DropLeave>>", self.on_drop_leave)
             except Exception:
-                pass
+                x._apkit_drop_queued = False
         if q and not self._stop.is_set():
-            self.after(2, self._drop_step)
+            self.after(8, self._drop_step)
 
     # -- realce da zona de largar ----------------------------------------------------
     def drop_zone_for(self, widget):

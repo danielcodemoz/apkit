@@ -91,12 +91,14 @@ _install_draw_memo()
 
 
 class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMixin, SettingsMixin, _Root):
-    def __init__(self):
+    def __init__(self, *, restore_apps=False):
         super().__init__()
         self.withdraw()
         icon.install_ctk_patch()
         icons.refresh()  # imagens de um Tk anterior (testes/reinício na mesma sessão) deixam de existir: repintar do zero
         self.cfg = cfgmod.load_config()
+        if not restore_apps:
+            self.cfg.begin_session()
         set_lang(self.cfg.lang)
         paths.set_storage_root(self.cfg.storage_dir)
         tools.set_prefer(self.cfg.tools_prefer)
@@ -135,10 +137,6 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         self._building = False
         self._theme_gen, self._page_gen, self._theme_hooks = 0, {}, []
         self._alert_title = False
-        self._prebuild: list[str] = []
-        self._last_input = 0.0
-        for ev in ("<Motion>", "<Key>", "<Button>", "<MouseWheel>"):
-            self.bind_all(ev, self._note_input, add="+")
 
         self.init_apps()
         self.init_device()
@@ -150,7 +148,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         sp = splashmod.Splash(self, T("splash.tagline"), "v" + __version__)
         self._splash = sp
         self.update()
-        self.after(20, self._startup)
+        self.after_idle(self._startup)
 
     # ------------------------------------------------------------------ arranque
     def _splash_pump(self):
@@ -166,15 +164,12 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         finally:
             self._pumping = False
 
-    def _note_input(self, _e=None):
-        self._last_input = time.time()
-
     def _startup(self):
         try:
             self.build_ui()
             self.select_app(self.cfg.selected or (self.cfg.apps[0].package if self.cfg.apps else ""), save=False)
-            self.load_apk_infos()
-            self.setup_dnd()
+            if self.cfg.apps:
+                self.load_apk_infos()
             self.bind_shortcuts()
         except Exception:
             log.exception("startup")
@@ -183,7 +178,6 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         self.after(50, self._pump)
         self.after(1000, self._tick)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
-        self._prebuild = [p for p in ("device", "errors", "files", "settings") if p not in self.pages]
         self._wait_splash()
 
     def _warm_tools(self):
@@ -215,22 +209,26 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         if q is None:
             q = self._deferred = []
         q.extend((frame, fn) for fn in steps)
-        if len(q) == len(steps):
-            self.after(10, self._run_deferred)
 
     def _run_deferred(self):
+        self._deferred_job = None
         q = getattr(self, "_deferred", [])
         if self._stop.is_set():
             return
         if q:
-            frame, fn = q.pop(0)
+            # Dá prioridade à página visível e deixa passar os cliques entre blocos.
+            active = self.pages.get(self.page)
+            pos = next((i for i, (f, _) in enumerate(q) if f is active), None)
+            if pos is None:
+                return
+            frame, fn = q.pop(pos)
             try:
                 if frame.winfo_exists():
                     fn()
             except Exception:
                 log.exception("construção diferida")
         if q:
-            self.after(10, self._run_deferred)
+            self._deferred_job = self.after(30, self._run_deferred)
 
     def flush_deferred(self):
         """Termina já o que ficou por construir (testes, verificação de layout, e acções que precisam desses controlos)."""
@@ -253,20 +251,8 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         self._page_gen[pid] = self._theme_gen
 
     def _wait_splash(self):
-        """O ecrã inicial só fica o mínimo (splash.DURATION) e sai logo que a 1.ª página está pronta. Enquanto espera,
-        constrói outras páginas só se sobrar tempo dentro desse mínimo; o resto é feito depois, com a janela já aberta."""
+        # Mostra a janela assim que a primeira página está pronta.
         sp = self._splash
-        if sp and self._prebuild and sp.elapsed < splashmod.DURATION - 0.25:
-            pid = self._prebuild.pop(0)
-            try:
-                self.ensure_page(pid)
-            except Exception:
-                log.exception("pré-construção de %s", pid)
-            self.after(2, self._wait_splash)
-            return
-        if sp and sp.elapsed < splashmod.DURATION:
-            self.after(15, self._wait_splash)
-            return
         if sp:
             sp.finish()
         self._splash = None
@@ -276,7 +262,6 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         self.focus_force()
         log.info("janela principal visível %.2f s depois do ecrã inicial", time.time() - sp.t0 if sp else 0)
         self.after(300, self.after_first_show)
-        self.after(1200, self._idle_prebuild)
 
     def logical_screen(self) -> tuple[int, int]:
         """Tamanho do ecrã em píxeis lógicos (o CTk multiplica as geometrias pela escala do Windows)."""
@@ -426,6 +411,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
                 w.destroy()
             icons.refresh()
             self.configure(fg_color=th.BG)
+            self._deferred = []
             self.pages = {}
             self.columnconfigure(0, weight=1)
             self.rowconfigure(1, weight=1)
@@ -463,27 +449,10 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             self._splash_pump()
             self.show_page(target)
             self._splash_pump()
-            self.render_all()
-            if not getattr(self, "_splash", None):  # reconstrução (tema/idioma): refaz as outras páginas em segundo plano
-                self._prebuild = [p for p in ("apps", "device", "errors", "files", "settings") if p not in self.pages]
-                self.after(400, self._idle_prebuild)
+            # Cada construtor já preenche a sua página. Não recriar cartões e controlos.
+            self.render_status()
         finally:
             self._building = False
-
-    def _idle_prebuild(self):
-        """Constrói as páginas que faltam, uma de cada vez, só quando o utilizador está parado (sem rato/teclado há ~1 s)."""
-        if self._stop.is_set() or not self._prebuild:
-            return
-        idle = time.time() - getattr(self, "_last_input", 0.0)
-        if idle < 1.0 or self.msession is not None:  # com o ecrã do telemóvel aberto não se constrói nada em segundo plano (engasga o vídeo)
-            self.after(400 if self.msession is None else 2000, self._idle_prebuild)
-            return
-        try:
-            self.ensure_page(self._prebuild.pop(0))
-        except Exception:
-            log.exception("pré-construção")
-        if self._prebuild:
-            self.after(500, self._idle_prebuild)
 
     def logical_width(self) -> int:
         return int(self.winfo_width() / (self._get_window_scaling() or 1.0))
@@ -522,13 +491,17 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
     def show_page(self, pid: str):
         if pid == self.page:
             return
-        for f in self.pages.values():
-            f.grid_forget()
         pg = self.ensure_page(pid)
+        if self.page in self.pages:
+            self.pages[self.page].grid_remove()
         if self._page_gen.get(pid, 0) != self._theme_gen and pid in self.pages:  # página construída com outro tema
             self._recolor_page(pid, pg)
         pg.grid(row=0, column=0, sticky="nsew")
         self.page = pid
+        if getattr(self, "_deferred_job", None):
+            self.after_cancel(self._deferred_job)
+        if getattr(self, "_deferred", None):
+            self._deferred_job = self.after(30, self._run_deferred)
         if pid != "settings":
             self.cfg.last_tab = pid
         self.tabbar.select(pid if pid != "settings" else "", notify=False)
@@ -867,7 +840,10 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             self.after(100, self._pump)
         self.lag.sample(self.msession is not None, self.page)
         try:
+            deadline = time.perf_counter() + 0.012
             for _ in range(60):
+                if time.perf_counter() >= deadline:
+                    break
                 fn = self._ui_q.get_nowait()
                 try:
                     fn()
@@ -893,8 +869,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
 
     def refresh_now(self):
         self.toast(T("msg.refreshing"), "info", 2)
-        for e in self.cfg.apps:
-            self.load_apk_info(e)
+        self.load_apk_infos()
         self._versions_due = 0
         self._live_due = 0
         self._wake.set()

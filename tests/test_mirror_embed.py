@@ -56,6 +56,7 @@ def test_bundle_lookup_prefers_bundle_dir(tmp_path, monkeypatch):
     exe = "scrcpy.exe" if os.name == "nt" else "scrcpy"
     (b / exe).write_text("x")
     (b / ("adb.exe" if os.name == "nt" else "adb")).write_text("x")
+    monkeypatch.setattr(tools, "PREFER", "bundled")  # independente do scrcpy presente no PATH
     monkeypatch.setenv("APKIT_BUNDLE", str(b))
     monkeypatch.delenv("APKIT_SCRCPY", raising=False)
     monkeypatch.delenv("APKIT_ADB", raising=False)

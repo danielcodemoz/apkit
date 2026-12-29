@@ -32,21 +32,21 @@ sealed class Setup : Form {
         dynamic lnk=shell.CreateShortcut(Link(parent));
         lnk.TargetPath=App(dir);
         lnk.WorkingDirectory=dir;
-        lnk.Description="APKit 0.2.6 • DanielPro";
+        lnk.Description="APKit 0.2.7 • DanielPro";
         lnk.Save();
     }
     static void RemoveLink(string parent,string dir) {
         if(!File.Exists(Link(parent)))return;
         dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         dynamic lnk=shell.CreateShortcut(Link(parent));
-        if(lnk.Description=="APKit 0.2.6 • DanielPro" && string.Equals(lnk.TargetPath,App(dir),StringComparison.OrdinalIgnoreCase))File.Delete(Link(parent));
+        if(lnk.Description=="APKit 0.2.7 • DanielPro" && string.Equals(lnk.TargetPath,App(dir),StringComparison.OrdinalIgnoreCase))File.Delete(Link(parent));
     }
     static string Uninstaller(string dir){return Path.Combine(dir,"APKit-Remover.exe");}
     static void Register(string dir,bool desktop) {
         File.Copy(Self,Uninstaller(dir),false);
         using(var k=Registry.CurrentUser.CreateSubKey(Key)){
             k.SetValue("DisplayName","APKit");
-            k.SetValue("DisplayVersion","0.2.6");
+            k.SetValue("DisplayVersion","0.2.7");
             k.SetValue("Publisher","DanielPro");
             k.SetValue("DisplayIcon",App(dir));
             k.SetValue("InstallLocation",dir);
@@ -69,8 +69,13 @@ sealed class Setup : Form {
         Registry.CurrentUser.DeleteSubKey(Key,false);
         MessageBox.Show("Aplicação removida. Pode apagar o ficheiro APKit-Remover.exe que ficou na pasta.","APKit");
     }
+    static float scale = 1;
+    static int Px(int n) { return (int)Math.Round(n * scale); }
     [STAThread] static void Main(string[] args) {
         Application.EnableVisualStyles();
+        using (var screen = Graphics.FromHwnd(IntPtr.Zero))
+            scale = Math.Min(screen.DpiX / 96f, Math.Min(Screen.PrimaryScreen.WorkingArea.Width / 730f,
+                                                       Screen.PrimaryScreen.WorkingArea.Height / 470f));
         Application.SetCompatibleTextRenderingDefault(false);
         try {
             if(args.Length==1 && args[0]=="--remove"){Uninstall();return;}
@@ -80,7 +85,7 @@ sealed class Setup : Form {
     }
     static T Place<T>(Control panel,T c,string caption,int x,int y,int w,int h) where T:Control {
         c.Text=caption;
-        c.SetBounds(x,y,w,h);
+        c.SetBounds(Px(x),Px(y),Px(w),Px(h));
         panel.Controls.Add(c);
         return c;
     }
@@ -90,16 +95,14 @@ sealed class Setup : Form {
         StartPosition=FormStartPosition.CenterScreen;
         FormBorderStyle=FormBorderStyle.FixedDialog;
         MaximizeBox=false;
-        Font=new Font("Segoe UI",10);
-        ClientSize=new Size(700,416);
+        AutoScaleMode=AutoScaleMode.None;
+        Font=new Font("Segoe UI",13.33f*scale,GraphicsUnit.Pixel);
+        ClientSize=new Size(Px(700),Px(416));
         ForeColor=Pine;
         BackColor=Color.FromArgb(253,252,245);
-        var rail=Place(this,new Panel(),"",0,0,202,416);
-        rail.BackColor=Pine;
-        rail.BackgroundImage=Image.FromStream(typeof(Setup).Assembly.GetManifestResourceStream("apkit.bmp"));
-        rail.BackgroundImageLayout=ImageLayout.Stretch;
+        Place(this,new Cover(),"",0,0,202,416);
         Place(this,stage,"",232,36,425,27).ForeColor=Color.FromArgb(115,78,5);
-        Place(this,title,"",230,65,448,48).Font=new Font("Segoe UI",18,FontStyle.Bold);
+        Place(this,title,"",230,65,448,48).Font=new Font("Segoe UI",24f*scale,FontStyle.Bold,GraphicsUnit.Pixel);
         Place(this,page,"",234,124,435,190);
         Place(this,back,"Voltar",382,345,120,42);
         Place(this,next,"Avançar",518,345,150,42);
@@ -119,13 +122,13 @@ sealed class Setup : Form {
         step=n;
         page.Controls.Clear();
         title.Text=new[]{"Bem-vindo ao APKit","Destino e atalhos","Tudo pronto?","A instalar…","Instalação concluída"}[step];
-        stage.Text="0"+(step+1)+"   /   05      APKit 0.2.6";
+        stage.Text="0"+(step+1)+"   /   05      APKit 0.2.7";
         back.Visible=n==1 || n==2;
         next.Enabled=n!=3;
         next.Text=n==2?"Instalar":n==4?"Concluir":"Avançar";
         if(n==0) {
-            Note("Teste aplicações Android no seu PC com um dispositivo autorizado.\r\n\r\nO assistente verifica o ZIP oficial (33,5 MB) antes de instalar para o seu utilizador.");
-            Place(page,new Label(),"Requer Internet ou o ZIP original ao lado do instalador. Reserve 160 MB de espaço livre.",0,112,430,70);
+            Note("Teste aplicações Android no seu PC com um dispositivo autorizado.\r\n\r\nO assistente verifica o pacote incluído antes de instalar para o seu utilizador.");
+            Place(page,new Label(),"Instalação offline. Reserve 250 MB de espaço livre.",0,112,430,70);
         }else if(n==1) {
             Place(page,new Label(),"Pasta nova para o APKit",0,0,410,28);
             Place(page,folder,folder.Text,0,36,312,33);
@@ -141,7 +144,7 @@ sealed class Setup : Form {
             Note("APKit, ADB, scrcpy e licenças\r\n"+folder.Text);
             Place(page,new Label(),"Atalhos   /   Iniciar"+(shortcut.Checked?" e ambiente de trabalho":"")+"\r\nO ZIP verificado é mantido para a desinstalação.",0,108,430,80);
         }else if(n==3) {
-            Note("A obter o pacote, verificar o código SHA-256 e extrair os componentes. Aguarde.");
+            Note("A verificar e extrair os componentes. Aguarde.");
             Place(page,new ProgressBar(),"",0,105,432,14).Style=ProgressBarStyle.Marquee;
         }else {
             Note("Encontra o APKit no menu Iniciar.\r\n\r\nLigue apenas dispositivos que tem autorização para utilizar.");
@@ -165,7 +168,7 @@ sealed class Setup : Form {
             busy=true;
             ShowStep(3);
             int result=await Task.Run(()=>Payload.Run(new[]{"install",dir,Here}));
-            if(result!=0)throw new IOException(result==3?"O ZIP não corresponde à versão oficial 0.2.6.":result==4?"Não foi possível descarregar o ZIP. Verifique a ligação.":"Verifique a pasta de destino, as permissões e o espaço livre.");
+            if(result!=0)throw new IOException(result==3?"O ZIP não corresponde à versão oficial 0.2.7.":"Verifique a pasta de destino, as permissões e o espaço livre.");
             Register(dir,shortcut.Checked);
             ShowStep(4);
         }catch(Exception e){MessageBox.Show(e.Message,"APKit");if(step==3)ShowStep(1);}

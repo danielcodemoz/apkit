@@ -42,7 +42,7 @@ def app(tmp_path, monkeypatch):
     from ui_helpers import seed_sample_apps
 
     seed_sample_apps(tmp_path)
-    a = ui.App()
+    a = ui.App(restore_apps=True)
     a.state_file = tmp_path / "state" / "state.json"
     assert wait_until(a, lambda: a.device_ready, 40)
     yield a
