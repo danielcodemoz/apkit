@@ -88,14 +88,11 @@ def _draw(size: int) -> Image.Image:
 def _dib(im: Image.Image) -> bytes:
     """Imagem BMP de 32 bits (BGRA, de baixo para cima) + máscara AND, como dentro de um .ico clássico."""
     w, h = im.size
-    px = im.convert("RGBA").load()
-    rows = []
-    for y in range(h - 1, -1, -1):
-        rows.append(b"".join(struct.pack("BBBB", px[x, y][2], px[x, y][1], px[x, y][0], px[x, y][3]) for x in range(w)))
+    pixels = im.convert("RGBA").tobytes("raw", "BGRA", 0, -1)
     pad = ((w + 31) // 32) * 4
     mask = b"\x00" * (pad * h)
     hdr = struct.pack("<IiiHHIIiiII", 40, w, h * 2, 1, 32, 0, w * h * 4 + len(mask), 0, 0, 0, 0)
-    return hdr + b"".join(rows) + mask
+    return hdr + pixels + mask
 
 
 def _png(im: Image.Image) -> bytes:
@@ -164,6 +161,13 @@ def ico_path() -> str:
 
         from . import __version__
 
+        import sys
+        # A versão instalada e a portátil já incluem os dez tamanhos.
+        if getattr(sys, "frozen", False):
+            bundled = Path(sys.executable).with_name("APKit.ico")
+            if bundled.is_file() and bundled.stat().st_size >= 1000:
+                _ico_cache["p"] = str(bundled)
+                return str(bundled)
         f = paths.appdata() / ("apkit-%s.ico" % __version__)  # só se escreve uma vez por versão (antes era a cada arranque)
         if not f.exists() or f.stat().st_size < 1000:
             save_ico(f)

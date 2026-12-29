@@ -105,20 +105,16 @@ def test_theme_switch_is_in_place_and_fast(tmp_path, monkeypatch):
 
 
 @needs_x
-def test_splash_is_centered_and_main_window_shows_within_two_seconds(tmp_path, monkeypatch):
+def test_main_window_opens_directly_without_splash(tmp_path, monkeypatch):
+    from apkit import splash
+    monkeypatch.setattr(splash, "Splash", lambda *a: pytest.fail("unexpected splash"))
+    t0 = time.monotonic()
     app = make_app(tmp_path, monkeypatch)
     try:
-        sp = app._splash
-        assert sp is not None
-        app.update()
-        sw, sh = app.winfo_screenwidth(), app.winfo_screenheight()
-        cx = sp.winfo_rootx() + sp.winfo_width() // 2
-        cy = sp.winfo_rooty() + sp.winfo_height() // 2
-        assert abs(cx - sw // 2) <= 6 and abs(cy - sh // 2) <= 6, (cx, cy, sw, sh)
-        t0 = time.time()
-        assert wait_until(app, lambda: app._splash is None, 30)
-        assert time.time() - t0 < 6  # CI lento; em máquina normal < 2 s (tools/measure_startup.py)
-        assert app.winfo_viewable()
+        assert wait_until(app, lambda: app._splash is None and app.winfo_viewable(), 30)
+        assert time.monotonic() - t0 < 6
+        assert app.page == "apps"
+        assert app.pages["apps"].winfo_viewable()
     finally:
         close_app(app)
 

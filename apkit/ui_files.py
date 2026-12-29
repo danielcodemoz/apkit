@@ -50,7 +50,7 @@ class FilesMixin:
         hd.add(btn(hd.actions, T("files.mkdir"), self.files_mkdir, "secondary", "folder_open", height=th.H_MD))
         hd.add(btn(hd.actions, T("files.delete"), self.files_delete, "danger", "trash", height=th.H_MD))
 
-        nav = ctk.CTkFrame(f, fg_color="transparent")
+        nav = ctk.CTkFrame(f, fg_color="transparent", corner_radius=0)
         nav.grid(row=1, column=0, sticky="ew", padx=th.PAD, pady=(0, 6))
         up = btn(nav, "", self.files_up, "tool", "back", height=th.H_MD)
         up.pack(side="left")

@@ -58,7 +58,7 @@ internal static class Payload {
         try {
             string root=Path.GetFullPath(args[1]).TrimEnd('\\');
             CheckParent(root);
-            string archive=Path.Combine(root,"APKit-0.2.7.zip");
+            string archive=Path.Combine(root,"APKit-0.2.8.zip");
             if(args[0]=="remove") {
                 using(var f=File.OpenRead(archive)) Unpack(root,f,true);
                 File.Delete(archive);
@@ -67,7 +67,7 @@ internal static class Payload {
             if(args[0]!="install" || args.Length!=3 || Directory.Exists(root) || File.Exists(root)) return 2;
             string stage=root+"-"+Guid.NewGuid().ToString("N");
             Directory.CreateDirectory(stage);
-            archive=Path.Combine(stage,"APKit-0.2.7.zip");
+            archive=Path.Combine(stage,"APKit-0.2.8.zip");
             try {
                 using(var input=typeof(Payload).Assembly.GetManifestResourceStream("APKit.zip")) {
                     if(input==null) throw new InvalidDataException("Missing package");
