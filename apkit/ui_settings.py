@@ -508,30 +508,78 @@ class SettingsMixin:
         r3.add(btn(r3, T("diag.button"), self.export_diagnostic, "secondary", "bug", height=th.H_SM, size=12))
         r3.add(btn(r3, T("set.open_logs"), lambda: self.open_folder(paths.logs_dir()), "ghost", "folder", height=th.H_SM, size=12))
 
-    def check_updates(self, silent: bool = False):
-        def done(r):
-            st = r.get("status") if isinstance(r, dict) else "unavailable"
-            if st == "newer":
-                msg = T("upd.newer", tag=r["tag"])
-                self.toast(msg, "ok", 12)
-                if not silent and self.dialog(T("set.update"), msg + "\n" + r["url"],
-                                              [("open", T("upd.open"), "primary"), ("no", T("btn.ok"), "ghost")]) == "open":
-                    import webbrowser
+    def _update_status(self, msg):
+        if hasattr(self, "update_lbl") and self.update_lbl.winfo_exists():
+            self.update_lbl.configure(text=msg)
 
-                    webbrowser.open(r["url"])
-            elif st == "latest":
-                msg = T("upd.latest", v=__version__)
-            else:
-                msg = T("upd.unavailable")
+    def check_updates(self, silent: bool = False):
+        if getattr(self, "_updating", False):
+            if not silent:
+                self.toast(T("upd.busy"))
+            return
+        self._updating = True
+        if not silent:
+            self._update_status(T("upd.checking"))
+
+        def done(info):
             try:
-                if hasattr(self, "update_lbl") and self.update_lbl.winfo_exists():
-                    self.update_lbl.configure(text=msg)
-            except tk.TclError:
-                pass
-            if not silent and st != "newer":
-                self.toast(msg, "info", 6)
+                if silent and not self.cfg.update_check:
+                    return
+                st = info.get("status") if isinstance(info, dict) else "unavailable"
+                if st != "newer":
+                    if not silent:
+                        msg = T("upd.latest", v=__version__) if st in ("latest", "ahead") else T("upd.unavailable")
+                        self._update_status(msg)
+                        self.toast(msg)
+                    return
+                msg = T("upd.newer", tag=info["tag"])
+                self._update_status(msg)
+                if self.dialog(T("set.update"), msg + "\n\n" + T("upd.ask", size=round(info["size"] / 1048576, 1)),
+                               [("get", T("upd.get"), "primary"), ("no", T("upd.later"), "ghost")]) != "get":
+                    return
+                self._download_update(info)
+                return
+            finally:
+                if not getattr(self, "_downloading", False):
+                    self._updating = False
 
         self.bg(lambda: update.check(__version__), done)
+
+    def _download_update(self, info):
+        self._downloading = True
+
+        def progress(n):
+            def show():
+                msg = T("upd.progress", pct=n)
+                self._update_status(msg)
+                self.toast(msg, "info", 10)
+            self.post(show)
+
+        def failed():
+            self._downloading = self._updating = False
+            self._update_status(T("upd.failed"))
+            self.toast(T("upd.failed"), "err", 10)
+
+        def launched(result):
+            if isinstance(result, Exception):
+                failed()
+            else:
+                self._on_close()
+
+        def ready(path):
+            if not isinstance(path, Path):
+                failed()
+                return
+            self._update_status(T("upd.ready"))
+            if self.dialog(T("upd.ready"), T("upd.close"),
+                           [("install", T("upd.install"), "primary"), ("later", T("upd.later"), "ghost")]) == "install":
+                self.bg(lambda: update.launch(path, info), launched)
+            else:
+                self._downloading = self._updating = False
+                self._update_status(T("upd.newer", tag=info["tag"]))
+                path.unlink(missing_ok=True)
+
+        self.bg(lambda: update.download(info, progress, self._stop), ready)
 
     def reset_settings_ui(self):
         if self.dialog(T("set.reset"), T("set.reset_q"), [("yes", T("set.reset"), "danger"), ("no", T("btn.cancel"), "ghost")]) != "yes":

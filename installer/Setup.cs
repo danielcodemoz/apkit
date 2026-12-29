@@ -14,6 +14,14 @@ sealed class Setup : Form {
     readonly Label title = new Label(), stage = new Label();
     readonly TextBox folder = new TextBox();
     readonly CheckBox shortcut = new CheckBox(), launch = new CheckBox();
+    readonly CheckBox updates = new CheckBox();
+    readonly string existing=Installed();
+    readonly string previous=Previous();
+    string backup;
+    static string Previous(){
+        using(var k=Registry.CurrentUser.OpenSubKey(Key))
+            return k==null?null:k.GetValue("DisplayVersion") as string;
+    }
     int step;
     bool busy;
     static string Self {get {return Application.ExecutablePath;}}
@@ -32,21 +40,21 @@ sealed class Setup : Form {
         dynamic lnk=shell.CreateShortcut(Link(parent));
         lnk.TargetPath=App(dir);
         lnk.WorkingDirectory=dir;
-        lnk.Description="APKit 0.2.8 • DanielPro";
+        lnk.Description="APKit 0.2.9 • DanielPro";
         lnk.Save();
     }
     static void RemoveLink(string parent,string dir) {
         if(!File.Exists(Link(parent)))return;
         dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         dynamic lnk=shell.CreateShortcut(Link(parent));
-        if(lnk.Description=="APKit 0.2.8 • DanielPro" && string.Equals(lnk.TargetPath,App(dir),StringComparison.OrdinalIgnoreCase))File.Delete(Link(parent));
+        if(System.Text.RegularExpressions.Regex.IsMatch((string)lnk.Description,@"^APKit \d+\.\d+\.\d+ • DanielPro$") && string.Equals(lnk.TargetPath,App(dir),StringComparison.OrdinalIgnoreCase))File.Delete(Link(parent));
     }
     static string Uninstaller(string dir){return Path.Combine(dir,"APKit-Remover.exe");}
     static void Register(string dir,bool desktop) {
         File.Copy(Self,Uninstaller(dir),false);
         using(var k=Registry.CurrentUser.CreateSubKey(Key)){
             k.SetValue("DisplayName","APKit");
-            k.SetValue("DisplayVersion","0.2.8");
+            k.SetValue("DisplayVersion","0.2.9");
             k.SetValue("Publisher","DanielPro");
             k.SetValue("DisplayIcon",App(dir));
             k.SetValue("InstallLocation",dir);
@@ -79,7 +87,6 @@ sealed class Setup : Form {
         Application.SetCompatibleTextRenderingDefault(false);
         try {
             if(args.Length==1 && args[0]=="--remove"){Uninstall();return;}
-            if(Installed()!=null){MessageBox.Show("O APKit já está instalado. Remova-o em Aplicações instaladas antes de voltar a instalar.","APKit");return;}
             Application.Run(new Setup());
         } catch(Exception e){MessageBox.Show(e.Message,"APKit",MessageBoxButtons.OK,MessageBoxIcon.Error);}
     }
@@ -115,17 +122,31 @@ sealed class Setup : Form {
         FormClosing+=(s,e)=>{if(busy)e.Cancel=true;};
         folder.Text=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","APKit");
         launch.Checked=true;
-        ShowStep(0);
+        if(existing!=null){
+            Text="APKit   /   Actualização";
+            folder.Text=existing;
+        }
+        ShowStep(existing==null?0:2);
     }
     void Note(string text){Place(page,new Label(),text,0,0,434,105);}
     void ShowStep(int n){
         step=n;
         page.Controls.Clear();
         title.Text=new[]{"Bem-vindo ao APKit","Destino e atalhos","Tudo pronto?","A instalar…","Instalação concluída"}[step];
-        stage.Text="0"+(step+1)+"   /   05      APKit 0.2.8";
-        back.Visible=n==1 || n==2;
+        stage.Text="0"+(step+1)+"   /   05      APKit 0.2.9";
+        back.Visible=existing==null && (n==1 || n==2);
         next.Enabled=n!=3;
         next.Text=n==2?"Instalar":n==4?"Concluir":"Avançar";
+        if(existing!=null){
+            title.Text=n==2?"Actualizar o APKit":n==3?"A actualizar…":"Actualização concluída";
+            stage.Text="APKit  "+previous+"   →   0.2.9";
+            if(n==2){
+                next.Text="Actualizar";
+                Note("Feche o APKit antes de continuar. As definições e os atalhos serão mantidos.\r\n\r\n"+existing);
+                Place(page,new Label(),"Será guardada uma cópia da instalação anterior junto da pasta do APKit.",0,110,430,76);
+                return;
+            }
+        }
         if(n==0) {
             Note("Teste aplicações Android no seu PC com um dispositivo autorizado.\r\n\r\nO assistente verifica o pacote incluído antes de instalar para o seu utilizador.");
             Place(page,new Label(),"Instalação offline. Reserve 250 MB de espaço livre.",0,112,430,70);
@@ -147,15 +168,19 @@ sealed class Setup : Form {
             Note("A verificar e extrair os componentes. Aguarde.");
             Place(page,new ProgressBar(),"",0,105,432,14).Style=ProgressBarStyle.Marquee;
         }else {
-            Note("Encontra o APKit no menu Iniciar.\r\n\r\nLigue apenas dispositivos que tem autorização para utilizar.");
-            Place(page,launch,"Abrir o APKit agora",0,115,395,40);
+            Note(backup==null?"Encontra o APKit no menu Iniciar.":"Cópia da versão anterior em "+backup);
+            Place(page,launch,"Abrir o APKit agora",0,97,425,32);
+            Place(page,updates,"Verificar actualizações ao abrir (GitHub)",0,137,430,36);
+            updates.Checked=true;
+            launch.CheckedChanged+=(a,b)=>updates.Enabled=launch.Checked;
+            if(existing!=null)updates.Text="Activar verificações ao abrir (GitHub)";
         }
     }
     async void Advance(){
         if(busy)return;
         try {
             if(step==4){
-                if(launch.Checked)Process.Start(new ProcessStartInfo(App(folder.Text)){WorkingDirectory=folder.Text});
+                if(launch.Checked)Process.Start(new ProcessStartInfo(App(folder.Text),updates.Checked?"--enable-update-checks":"--disable-update-checks"){WorkingDirectory=folder.Text});
                 Close();return;
             }
             if(step==1){
@@ -167,11 +192,23 @@ sealed class Setup : Form {
             var dir=folder.Text;
             busy=true;
             ShowStep(3);
+            if(existing!=null){
+                if(!Same(dir,Installed()) || previous!=Previous())throw new IOException("A instalação mudou. Reabra o instalador.");
+                backup=await Task.Run(()=>Payload.Upgrade(dir, previous,
+                    dest=>File.Copy(Self,Uninstaller(dest),false),
+                    ()=>{using(var k=Registry.CurrentUser.OpenSubKey(Key,true)){
+                        if(k==null || !Same(dir,k.GetValue("InstallLocation") as string) || previous!=(k.GetValue("DisplayVersion") as string))
+                            throw new IOException("A instalação mudou.");
+                        k.SetValue("DisplayVersion","0.2.9");
+                    }}));
+                ShowStep(4);
+                return;
+            }
             int result=await Task.Run(()=>Payload.Run(new[]{"install",dir,Here}));
-            if(result!=0)throw new IOException(result==3?"O ZIP não corresponde à versão oficial 0.2.8.":"Verifique a pasta de destino, as permissões e o espaço livre.");
+            if(result!=0)throw new IOException(result==3?"O ZIP não corresponde à versão oficial 0.2.9.":"Verifique a pasta de destino, as permissões e o espaço livre.");
             Register(dir,shortcut.Checked);
             ShowStep(4);
-        }catch(Exception e){MessageBox.Show(e.Message,"APKit");if(step==3)ShowStep(1);}
+        }catch(Exception e){MessageBox.Show(e.Message,"APKit");if(step==3)ShowStep(existing==null?1:2);}
         finally{busy=false;}
     }
 }

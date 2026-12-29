@@ -309,8 +309,11 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             pass
 
     def after_first_show(self):
-        if self.cfg.update_check:
-            self.check_updates(silent=True)
+        if {"--enable-update-checks", "--disable-update-checks"}.intersection(sys.argv) and getattr(sys, "frozen", False):
+            self.cfg.update_check = "--enable-update-checks" in sys.argv
+            self.save_cfg()
+        if self.cfg.update_check and "--selfcheck" not in sys.argv:
+            self.after(7500, lambda: self.cfg.update_check and self.check_updates(silent=True))
         self.maybe_auto_mirror()
 
     def _set_icon(self):

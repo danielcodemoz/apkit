@@ -53,12 +53,41 @@ internal static class Payload {
             }
         }
     }
+    // Stage beside the installation so both renames stay on the same volume.
+    // Never run the previous uninstaller or remove user files.
+    internal static string Upgrade(string root, string previous, Action<string> prepare, Action commit) {
+        Version old;
+        if(!Version.TryParse(previous,out old) || old>=new Version("0.2.9") || old<new Version("0.2.6"))
+            throw new IOException("Esta instalação não é de uma versão anterior compatível.");
+        root=Path.GetFullPath(root).TrimEnd('\\');
+        CheckParent(root);
+        if(!File.Exists(Path.Combine(root,"APKit.exe")) || !File.Exists(Path.Combine(root,"APKit-Remover.exe"))
+            || !File.Exists(Path.Combine(root,"APKit-"+previous+".zip")))
+            throw new IOException("Instalação anterior incompleta. Confirme a pasta do APKit.");
+        using(File.Open(Path.Combine(root,"APKit.exe"),FileMode.Open,FileAccess.Read,FileShare.None)) {}
+        var id=Guid.NewGuid().ToString("N");
+        var stage=root+".new-"+id;
+        var backup=root+".previous-"+previous+"-"+id.Substring(0,8);
+        if(Run(new[]{"install",stage,""})!=0)
+            throw new IOException("Falha ao validar ou extrair a versão nova. A anterior continua instalada.");
+        prepare(stage);
+        Directory.Move(root,backup);
+        try {
+            Directory.Move(stage,root);
+            try { commit(); }
+            catch { Directory.Move(root,stage); throw; }
+        } catch {
+            Directory.Move(backup,root);
+            throw;
+        }
+        return backup;
+    }
     internal static int Run(string[] args) {
         if(args.Length<2) return 1;
         try {
             string root=Path.GetFullPath(args[1]).TrimEnd('\\');
             CheckParent(root);
-            string archive=Path.Combine(root,"APKit-0.2.8.zip");
+            string archive=Path.Combine(root,"APKit-0.2.9.zip");
             if(args[0]=="remove") {
                 using(var f=File.OpenRead(archive)) Unpack(root,f,true);
                 File.Delete(archive);
@@ -67,7 +96,7 @@ internal static class Payload {
             if(args[0]!="install" || args.Length!=3 || Directory.Exists(root) || File.Exists(root)) return 2;
             string stage=root+"-"+Guid.NewGuid().ToString("N");
             Directory.CreateDirectory(stage);
-            archive=Path.Combine(stage,"APKit-0.2.8.zip");
+            archive=Path.Combine(stage,"APKit-0.2.9.zip");
             try {
                 using(var input=typeof(Payload).Assembly.GetManifestResourceStream("APKit.zip")) {
                     if(input==null) throw new InvalidDataException("Missing package");
