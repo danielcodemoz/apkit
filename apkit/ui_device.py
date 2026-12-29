@@ -60,7 +60,7 @@ class DeviceMixin:
         # --- informação
         c1, b1 = self._section(sc, T("dev.info"), "device")
         c1.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
-        self.info_grid = ctk.CTkFrame(b1, fg_color="transparent")
+        self.info_grid = ctk.CTkFrame(b1, fg_color="transparent", corner_radius=0)
         self.info_grid.pack(fill="x")
         self.info_vals: dict[str, ctk.CTkLabel] = {}
         keys = [("model", "dev.model"), ("android", "dev.android"), ("abi", "dev.abi"), ("screen", "dev.screen"),
@@ -81,7 +81,7 @@ class DeviceMixin:
         c2.grid(row=0, column=1, sticky="nsew", padx=6, pady=6)
         self.live_bars: dict[str, tuple] = {}
         for k, key, ic in (("bat", "dev.battery", "power"), ("sto", "dev.storage", "folder"), ("ram", "dev.ram", "pulse")):
-            row = ctk.CTkFrame(b2, fg_color="transparent")
+            row = ctk.CTkFrame(b2, fg_color="transparent", corner_radius=0)
             row.pack(fill="x", pady=4)
             row.columnconfigure(1, weight=1)
             label(row, T(key), 12, color=th.MUTED, width=80).grid(row=0, column=0, sticky="w")
@@ -92,12 +92,12 @@ class DeviceMixin:
             txt.grid(row=0, column=2, sticky="e")
             row.columnconfigure(2, minsize=150)  # estável, mas cresce se o texto for maior (nunca corta)
             self.live_bars[k] = (bar, txt)
-        gr = ctk.CTkFrame(b2, fg_color="transparent")
+        gr = ctk.CTkFrame(b2, fg_color="transparent", corner_radius=0)
         gr.pack(fill="x", pady=(8, 0))
         gr.columnconfigure((0, 1, 2), weight=1, uniform="g")
         self.spark: dict[str, Sparkline] = {}
         for i, (k, key) in enumerate((("cpu", "dev.cpu"), ("ram", "dev.ram"), ("bat", "dev.battery"))):
-            cell = ctk.CTkFrame(gr, fg_color="transparent")
+            cell = ctk.CTkFrame(gr, fg_color="transparent", corner_radius=0)
             cell.grid(row=0, column=i, sticky="ew", padx=3)
             label(cell, T(key), 11, color=th.FAINT).pack(anchor="w")
             sp = Sparkline(cell, width=120, height=56)
@@ -135,12 +135,12 @@ class DeviceMixin:
         # --- testes / predefinições
         c4, b4 = self._section(sc, T("dev.tests"), "palette")
         c4.grid(row=1, column=1, sticky="nsew", padx=6, pady=6)
-        r1 = ctk.CTkFrame(b4, fg_color="transparent")
+        r1 = ctk.CTkFrame(b4, fg_color="transparent", corner_radius=0)
         r1.pack(fill="x", pady=4)
         label(r1, T("tests.font"), 12, color=th.MUTED, width=120).pack(side="left")
         self.font_var = tk.StringVar(value="1.0")
         option(r1, FONT_SCALES, self.font_var, command=self.on_font_scale, width=100).pack(side="left")
-        r2 = ctk.CTkFrame(b4, fg_color="transparent")
+        r2 = ctk.CTkFrame(b4, fg_color="transparent", corner_radius=0)
         r2.pack(fill="x", pady=4)
         label(r2, T("tests.density"), 12, color=th.MUTED, width=120).pack(side="left")
         self.dens_var = tk.StringVar(value="100%")
@@ -161,13 +161,13 @@ class DeviceMixin:
         # --- abrir link
         c5, b5 = self._section(sc, T("dev.link"), "link")
         c5.grid(row=2, column=0, sticky="nsew", padx=6, pady=6)
-        row = ctk.CTkFrame(b5, fg_color="transparent")
+        row = ctk.CTkFrame(b5, fg_color="transparent", corner_radius=0)
         row.pack(fill="x")
         self.link_entry = entry(row, placeholder_text="https://… ou meuapp://rota")
         self.link_entry.pack(side="left", fill="x", expand=True)
         self.link_entry.bind("<Return>", lambda e: self.open_link())
         btn(row, T("btn.open"), self.open_link, "primary", "external", height=34).pack(side="left", padx=(8, 0))
-        row2 = ctk.CTkFrame(b5, fg_color="transparent")
+        row2 = ctk.CTkFrame(b5, fg_color="transparent", corner_radius=0)
         row2.pack(fill="x", pady=(8, 0))
         self.paste_entry = entry(row2, placeholder_text=T("dev.paste_ph"))
         self.paste_entry.pack(side="left", fill="x", expand=True)
@@ -188,7 +188,7 @@ class DeviceMixin:
         self.term_out.pack(fill="x")
         self.term_out.insert("end", T("term.hello") + "\n")
         self.term_out.configure(state="disabled")
-        tr = ctk.CTkFrame(b7, fg_color="transparent")
+        tr = ctk.CTkFrame(b7, fg_color="transparent", corner_radius=0)
         tr.pack(fill="x", pady=(8, 0))
         ctk.CTkLabel(tr, text="$", font=th.mono(14), text_color=th.accent()).pack(side="left", padx=(2, 6))
         self.term_in = entry(tr, placeholder_text=T("term.ph"))
@@ -208,11 +208,11 @@ class DeviceMixin:
 
     def _section(self, parent, title, ic):
         c = card(parent)
-        head = ctk.CTkFrame(c, fg_color="transparent")
+        head = ctk.CTkFrame(c, fg_color="transparent", corner_radius=0)
         head.pack(fill="x", padx=16, pady=(14, 8))
         ctk.CTkLabel(head, text="", image=icons.icon(ic, "accent", 18)).pack(side="left")
         label(head, title, 15, "bold").pack(side="left", padx=8)
-        body = ctk.CTkFrame(c, fg_color="transparent")
+        body = ctk.CTkFrame(c, fg_color="transparent", corner_radius=0)
         body.pack(fill="both", expand=True, padx=16, pady=(0, 14))
         return c, body
 
@@ -442,7 +442,7 @@ class DeviceMixin:
         d = dialogs.Dialog(self, T("wl.title"), 560)
         label(d.body, T("wl.intro"), 12, color=th.MUTED, wraplength=510, justify="left").pack(fill="x", pady=(0, 6))
         label(d.body, T("wl.pair"), 13, "bold").pack(anchor="w", pady=(8, 2))
-        r = ctk.CTkFrame(d.body, fg_color="transparent")
+        r = ctk.CTkFrame(d.body, fg_color="transparent", corner_radius=0)
         r.pack(fill="x")
         hp = entry(r, placeholder_text="192.168.1.20:37215", width=230)
         hp.pack(side="left")
@@ -458,7 +458,7 @@ class DeviceMixin:
 
         btn(r, T("wl.do_pair"), do_pair, "secondary", "link", height=34).pack(side="left")
         label(d.body, T("wl.connect"), 13, "bold").pack(anchor="w", pady=(14, 2))
-        r2 = ctk.CTkFrame(d.body, fg_color="transparent")
+        r2 = ctk.CTkFrame(d.body, fg_color="transparent", corner_radius=0)
         r2.pack(fill="x")
         hp2 = entry(r2, placeholder_text="192.168.1.20:5555", width=230)
         hp2.pack(side="left")
@@ -570,7 +570,7 @@ class DeviceMixin:
 
     def macros_dialog(self):
         d = dialogs.Dialog(self, T("macro.title"), 660)
-        hr = ctk.CTkFrame(d.body, fg_color="transparent")
+        hr = ctk.CTkFrame(d.body, fg_color="transparent", corner_radius=0)
         hr.pack(fill="x", pady=(0, 6))
         ex_btn = btn(hr, T("ex.button"), None, "secondary", "list", height=th.H_MD)
         ex_btn.pack(side="right", padx=(10, 0))

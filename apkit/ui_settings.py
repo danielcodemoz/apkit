@@ -33,7 +33,8 @@ class SettingsMixin:
         sc.grid(row=1, column=0, sticky="nsew", padx=(th.PAD - 6, th.PAD - 14), pady=(0, 8))
         sc.columnconfigure((0, 1), weight=1, uniform="s")
         self._reflow_job = None
-        self._build_theme_section(sc)
+        self._tiles, self._swatches = {}, {}
+        self._secs, self._secs_parent = [], sc
         sc.bind("<Configure>", lambda e: self._reflow_later(sc))
 
         def part(fn):
@@ -43,7 +44,15 @@ class SettingsMixin:
                 self._reflow(sc)
             return run
 
-        self.defer_build(f, [part(self._build_window_section), part(self._build_mirror_section), part(self._build_files_section), part(self._build_system_section)])
+        # Mostrar primeiro o cabeçalho. Deixar passar os cliques entre grupos.
+        self.defer_build(f, [
+            part(self._build_theme_section), part(self._build_window_section),
+            part(self._build_mirror_section),
+            lambda: self._build_profile_rows(self._mirror_controls),
+            lambda: self._build_mirror_switches(self._mirror_controls),
+            lambda: self._build_mirror_actions(self._mirror_controls),
+            part(self._build_files_section), part(self._build_system_section),
+        ])
 
     def _reflow_later(self, sc):
         if self._reflow_job:
@@ -73,17 +82,17 @@ class SettingsMixin:
         if not hasattr(self, "_secs") or getattr(self, "_secs_parent", None) is not parent:
             self._secs, self._secs_parent = [], parent
         self._secs.append((c, row, col, span))
-        h = ctk.CTkFrame(c, fg_color="transparent")
+        h = ctk.CTkFrame(c, fg_color="transparent", corner_radius=0)
         h.pack(fill="x", padx=16, pady=(14, 6))
         ctk.CTkLabel(h, text="", image=icons.icon(ic, "accent", 18)).pack(side="left")
         label(h, title, 15, "bold").pack(side="left", padx=8)
-        b = ctk.CTkFrame(c, fg_color="transparent")
+        b = ctk.CTkFrame(c, fg_color="transparent", corner_radius=0)
         b.pack(fill="both", expand=True, padx=16, pady=(0, 14))
         return b
 
     def _row(self, parent, text, widget_fn, hint=""):
         """Texto à esquerda (quebra a linha) e controlo à direita com largura própria: nunca se sobrepõem."""
-        r = ctk.CTkFrame(parent, fg_color="transparent")
+        r = ctk.CTkFrame(parent, fg_color="transparent", corner_radius=0)
         r.pack(fill="x", pady=4)
         r.columnconfigure(0, weight=1)
         lb = label(r, text, 13)
@@ -94,7 +103,9 @@ class SettingsMixin:
 
         def fit(e, lb=lb, w=w):
             try:
-                lb.configure(wraplength=max(e.width - w.winfo_reqwidth() - 24, 90))
+                width = max(e.width - w.winfo_reqwidth() - 24, 90)
+                if lb.cget("wraplength") != width:
+                    lb.configure(wraplength=width)
             except tk.TclError:
                 pass
 
@@ -113,7 +124,7 @@ class SettingsMixin:
     def _build_theme_section(self, sc):
         b = self._sec(sc, T("set.appearance"), "palette", 0, 0, 2)
         label(b, T("set.theme_hint"), 12, color=th.MUTED).pack(anchor="w", pady=(0, 8))
-        grid = ctk.CTkFrame(b, fg_color="transparent")
+        grid = ctk.CTkFrame(b, fg_color="transparent", corner_radius=0)
         grid.pack(fill="x")
         names = th.THEME_NAMES
         self._tiles: dict = {}
@@ -123,7 +134,7 @@ class SettingsMixin:
             grid.columnconfigure(i % cols, weight=1, uniform="t")
             tile = self._theme_tile(grid, name)
             tile.grid(row=i // cols, column=i % cols, padx=6, pady=6, sticky="nsew")
-        ar = ctk.CTkFrame(b, fg_color="transparent")
+        ar = ctk.CTkFrame(b, fg_color="transparent", corner_radius=0)
         ar.pack(fill="x", pady=(10, 0))
         label(ar, T("set.accent"), 13).pack(side="left", padx=(0, 12))
         cur = th.accent_name()
@@ -148,7 +159,7 @@ class SettingsMixin:
 
         b.bind("<Configure>", fit_note, add="+")
         self.on_theme(self.settings_retheme)
-        lg = ctk.CTkFrame(b, fg_color="transparent")
+        lg = ctk.CTkFrame(b, fg_color="transparent", corner_radius=0)
         lg.pack(fill="x", pady=(12, 0))
         label(lg, T("set.language"), 13).pack(side="left", padx=(0, 12))
         seg = segmented(lg, ["Português", "English"], command=self.choose_lang)
@@ -179,7 +190,7 @@ class SettingsMixin:
                 self._draw_preview(cv, th.preview_colors(name, acc), 0, W)
 
         cv.bind("<Configure>", paint)
-        row = ctk.CTkFrame(inner, fg_color="transparent")
+        row = ctk.CTkFrame(inner, fg_color="transparent", corner_radius=0)
         row.pack(fill="x", padx=10, pady=(0, 8))
         nl = label(row, self.theme_label(name), 13, "bold" if sel else "normal")
         nl.pack(side="left")
@@ -327,7 +338,9 @@ class SettingsMixin:
             label(b, T("set.embed_hint"), 11, color=th.FAINT, wraplength=360, justify="left").pack(anchor="w", pady=(0, 4))
         auto = tk.BooleanVar(value=self.cfg.mirror_auto_open)
         self._row(b, T("set.auto_open"), lambda p: switch(p, "", auto, command=lambda: self.set_val("mirror_auto_open", auto.get()), width=44))
-        self._build_profile_rows(b)
+        self._mirror_controls = b
+
+    def _build_mirror_switches(self, b):
         for key, tkey in (("mirror_awake", "set.awake"), ("mirror_screen_off", "set.screen_off"),
                           ("mirror_show_touches", "set.touches"), ("mirror_audio", "set.audio")):
             v = tk.BooleanVar(value=getattr(self.cfg, key))
@@ -337,6 +350,8 @@ class SettingsMixin:
             rv = tk.StringVar(value=dict(rc)[self.cfg.right_click])
             self._row(b, T("set.right_click"), lambda p: option(p, [t for _, t in rc], rv, width=210,
                                                                command=lambda v: self.set_val("right_click", next(k for k, t in rc if t == v), True)))
+
+    def _build_mirror_actions(self, b):
         self._row(b, T("set.guide"), lambda p: btn(p, T("set.guide_open"), lambda: self.guide_open(0), "secondary", "help", height=34))
         gv = tk.BooleanVar(value=not self.cfg.guide_hide)
         self._row(b, T("set.guide_auto"), lambda p: switch(p, "", gv, command=lambda: self.set_val("guide_hide", not gv.get()), width=44))
@@ -394,7 +409,7 @@ class SettingsMixin:
     def _build_files_section(self, sc):
         b = self._sec(sc, T("set.storage"), "folder", 2, 0)
         label(b, T("set.storage_hint"), 12, color=th.MUTED, wraplength=380, justify="left").pack(anchor="w", pady=(0, 6))
-        r = ctk.CTkFrame(b, fg_color="transparent")
+        r = ctk.CTkFrame(b, fg_color="transparent", corner_radius=0)
         r.pack(fill="x")
         self.storage_e = entry(r)
         self.storage_e.pack(side="left", fill="x", expand=True)
@@ -457,7 +472,7 @@ class SettingsMixin:
                 self.check_updates()
 
         self._row(b, T("set.update"), lambda p: switch(p, "", up, command=on_up, width=44))
-        r = ctk.CTkFrame(b, fg_color="transparent")
+        r = ctk.CTkFrame(b, fg_color="transparent", corner_radius=0)
         r.pack(fill="x", pady=4)
         btn(r, T("set.update_now"), lambda: self.check_updates(), "secondary", "refresh", height=32, size=12).pack(side="left")
         self.update_lbl = label(r, "", 12, color=th.MUTED)
@@ -562,14 +577,14 @@ class SettingsMixin:
         sm = tools.scrcpy_meta()
         d = dialogs.Dialog(self, T("about.title"), 460, heading=" ")
         d.winfo_children()[0].pack_forget()  # sem título grande repetido: o cabeçalho é o próprio logótipo
-        top = ctk.CTkFrame(d.body, fg_color="transparent")
+        top = ctk.CTkFrame(d.body, fg_color="transparent", corner_radius=0)
         top.pack(fill="x", pady=(4, 0))
         from . import icon as iconmod
 
         im = iconmod.make_icon(56)
         self._about_img = ctk.CTkImage(light_image=im, dark_image=im, size=(56, 56))
         ctk.CTkLabel(top, text="", image=self._about_img).pack(side="left")
-        tt = ctk.CTkFrame(top, fg_color="transparent")
+        tt = ctk.CTkFrame(top, fg_color="transparent", corner_radius=0)
         tt.pack(side="left", padx=14)
         label(tt, "APKit %s" % __version__, 20, "bold").pack(anchor="w")
         label(tt, "© 2026 Daniel Marcos", 12, color=th.FAINT).pack(anchor="w")

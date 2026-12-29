@@ -2,13 +2,13 @@
 
 **Testar apps Android no telemóvel real, sem linhas de comandos.** O APKit está disponível em ZIP portátil e instalador offline para Windows
 (`APKit.exe`, sem direitos de administrador) que usa o `adb` e o `scrcpy` por baixo. A janela abre
-**maximizada**, depois de um ecrã de arranque animado, com separadores em cima (**Dispositivo · Apps · Erros · Ficheiros**
+directamente na janela principal **maximizada**, com separadores em cima (**Dispositivo · Apps · Erros · Ficheiros**
 e a roda das **Definições**) e, à direita, a coluna do **ecrã do telemóvel** (botão «Abrir ecrã», estado visível e barra de botões)
 que podes mostrar ou ocultar. Por omissão o ecrã abre na **janela do scrcpy** (o caminho provado da v0.1); o modo incorporado é opcional/experimental.
 
 O separador **Apps** começa vazio. **Abrir lista anterior** recupera as entradas guardadas sem pesquisar em Documentos ou Transferências. Para a versão portátil, extraia a pasta inteira, incluindo `_internal` e `scrcpy`, antes de abrir o executável.
 
-> v0.2.7 · [CHANGELOG](CHANGELOG.md) · scrcpy 5.0.1 (Genymobile, Apache-2.0) e adb vêm **incluídos** no zip.
+> v0.2.8 · [CHANGELOG](CHANGELOG.md) · scrcpy 5.0.1 (Genymobile, Apache-2.0) e adb vêm **incluídos** no zip.
 
 ## Como usar (português)
 
@@ -75,7 +75,7 @@ inspecção por `uiautomator`. Limites conhecidos: sem simulação real de rede 
 ## English (short)
 
 APKit is a portable Windows app (`APKit.exe`, no installer, no admin) wrapping **adb** and **scrcpy** to test Android apps on a
-real phone. It starts with an animated splash, opens **maximized**, and has a top tab bar (Device · Apps · Errors · Files +
+real phone. It opens directly in a **maximized** window and has a top tab bar (Device · Apps · Errors · Files +
 Settings gear) and a fixed right column with the **embedded phone screen** (show/hide). The mirror gives scrcpy's powers
 (mouse as touch, middle-click Home, keyboard and clipboard sync, drag-and-drop APK install / file push) plus a rich
 **right-click menu** (back/home/recents, screenshot, record, copy screen, rotate, screen off, notifications, quick settings,

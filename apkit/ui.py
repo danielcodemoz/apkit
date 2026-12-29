@@ -12,7 +12,7 @@ import tkinter as tk
 
 import customtkinter as ctk
 
-from . import __version__, config as cfgmod, dialogs, icon, icons, parsers, paths, splash as splashmod, tools
+from . import __version__, config as cfgmod, dialogs, icon, icons, parsers, paths, tools
 from . import theme as th
 from .adbclient import Adb
 from .i18n import T, get_lang, set_lang
@@ -92,6 +92,7 @@ _install_draw_memo()
 
 class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMixin, SettingsMixin, _Root):
     def __init__(self, *, restore_apps=False):
+        self._start_time = time.perf_counter()
         super().__init__()
         self.withdraw()
         icon.install_ctk_patch()
@@ -145,24 +146,11 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         self.init_mirror()
         self.guide_init()
 
-        sp = splashmod.Splash(self, T("splash.tagline"), "v" + __version__)
-        self._splash = sp
-        self.update()
+        # A primeira janela visível já é a aplicação. Manter o sinal de
+        # prontidão usado pelo guia e pelos testes, sem criar outro Toplevel.
+        self._splash = True
+        self._nav_job = self._refresh_job = self._deferred_job = None
         self.after_idle(self._startup)
-
-    # ------------------------------------------------------------------ arranque
-    def _splash_pump(self):
-        """Durante o arranque deixa a animação do ecrã inicial andar entre os passos pesados da construção."""
-        sp = getattr(self, "_splash", None)
-        if sp is None or getattr(self, "_pumping", False):
-            return
-        self._pumping = True
-        try:
-            sp.update()
-        except tk.TclError:
-            pass
-        finally:
-            self._pumping = False
 
     def _startup(self):
         try:
@@ -173,12 +161,20 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             self.bind_shortcuts()
         except Exception:
             log.exception("startup")
-        threading.Thread(target=self._monitor_loop, daemon=True).start()
-        threading.Thread(target=self._warm_tools, daemon=True).start()
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.apply_window_state()
+        self.deiconify()
+        self._splash = None
+        log.info("Janela principal aberta em %.2f s", time.perf_counter() - self._start_time)
         self.after(50, self._pump)
         self.after(1000, self._tick)
-        self.protocol("WM_DELETE_WINDOW", self._on_close)
-        self._wait_splash()
+        self.after(30, self._start_services)
+        self.after(300, self.after_first_show)
+
+    def _start_services(self):
+        if not self._stop.is_set():
+            threading.Thread(target=self._monitor_loop, daemon=True).start()
+            threading.Thread(target=self._warm_tools, daemon=True).start()
 
     def _warm_tools(self):
         """Aquece em segundo plano o que a interface precisaria de ir buscar a um subprocesso/disco no 1.º clique (versão do
@@ -228,7 +224,11 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             except Exception:
                 log.exception("construção diferida")
         if q:
-            self._deferred_job = self.after(30, self._run_deferred)
+            self._deferred_job = self.after_idle(self._schedule_section)
+
+    def _schedule_section(self):
+        # O tempo de desenho não deve consumir o intervalo entre dois blocos.
+        self._deferred_job = self.after(45, self._run_deferred)
 
     def flush_deferred(self):
         """Termina já o que ficou por construir (testes, verificação de layout, e acções que precisam desses controlos)."""
@@ -249,19 +249,6 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         finally:
             _MEMO["on"] = False
         self._page_gen[pid] = self._theme_gen
-
-    def _wait_splash(self):
-        # Mostra a janela assim que a primeira página está pronta.
-        sp = self._splash
-        if sp:
-            sp.finish()
-        self._splash = None
-        self.apply_window_state()
-        self.deiconify()
-        self.lift()
-        self.focus_force()
-        log.info("janela principal visível %.2f s depois do ecrã inicial", time.time() - sp.t0 if sp else 0)
-        self.after(300, self.after_first_show)
 
     def logical_screen(self) -> tuple[int, int]:
         """Tamanho do ecrã em píxeis lógicos (o CTk multiplica as geometrias pela escala do Windows)."""
@@ -330,14 +317,11 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         try:
             from PIL import ImageTk
 
-            icon.ico_path()  # escreve o .ico só se ainda não existir (antes era a cada arranque: ~1 s)
+            if os.name == "nt" and icon.apply_window_icon(self):
+                return
             # vários tamanhos: o Tk/Windows escolhe o mais próximo para a barra de tarefas, Alt+Tab e a barra de título
             self._icon_phs = [ImageTk.PhotoImage(icon.make_icon(s)) for s in (16, 32, 48, 128)]
             self.iconphoto(True, *self._icon_phs)
-            if os.name == "nt":
-                icon.apply_window_icon(self)  # já: o CTk só põe o ícone azul dele se ainda ninguém chamou iconbitmap
-                self.after(120, lambda: icon.apply_window_icon(self))  # e outra vez depois de a janela existir e de o tema/barra de título mudarem
-                self.after(700, lambda: icon.apply_window_icon(self))
         except Exception:
             log.exception("icon")
 
@@ -401,11 +385,11 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         self._building = True
         try:
             self.close_popups()
+            self._cancel_page_jobs()
+            self._tb_level = -1
             self._theme_hooks = []
             self._page_gen = {}
             for w in self.winfo_children():
-                if w is getattr(self, "_splash", None):
-                    continue
                 if isinstance(w, (ctk.CTkToplevel,)) or w.winfo_class() == "Toplevel":
                     continue
                 w.destroy()
@@ -415,7 +399,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             self.pages = {}
             self.columnconfigure(0, weight=1)
             self.rowconfigure(1, weight=1)
-            self.tabbar = TabBar(self, [(t, T(k), ic) for t, k, ic in TABS], self.show_page)
+            self.tabbar = TabBar(self, [(t, T(k), ic) for t, k, ic in TABS], self.request_page)
             self.tabbar.grid(row=0, column=0, sticky="ew")
             self._build_tab_right()
             ctk.CTkFrame(self, height=1, fg_color=th.BORDER).grid(row=0, column=0, sticky="sew")
@@ -427,9 +411,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             self.main.grid(row=0, column=0, sticky="nsew")
             self.main.rowconfigure(0, weight=1)
             self.main.columnconfigure(0, weight=1)
-            self._splash_pump()
             self.build_mirror_column(self.body)
-            self._splash_pump()
             bottom = ctk.CTkFrame(self, fg_color=th.BAR, corner_radius=0, height=30)
             bottom.grid(row=2, column=0, sticky="ew")
             bottom.grid_propagate(False)
@@ -446,9 +428,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             if target not in ("device", "apps", "errors", "files", "settings"):
                 target = "apps"
             self.page = ""
-            self._splash_pump()
             self.show_page(target)
-            self._splash_pump()
             # Cada construtor já preenche a sua página. Não recriar cartões e controlos.
             self.render_status()
         finally:
@@ -484,11 +464,38 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         h = btn(r, "", self.show_help, "tool", "help", height=32)
         h.pack(side="left", padx=4)
         tip(h, T("tip.help"))
-        self.gear = btn(r, "", lambda: self.show_page("settings"), "tool", "settings", height=32)
+        self.gear = btn(r, "", lambda: self.request_page("settings"), "tool", "settings", height=32)
         self.gear.pack(side="left", padx=(4, 0))
         tip(self.gear, T("nav.settings"))
 
+    def _cancel_page_jobs(self):
+        for name in ("_nav_job", "_refresh_job", "_deferred_job"):
+            job = getattr(self, name, None)
+            if job:
+                self.after_cancel(job)
+                setattr(self, name, None)
+
+    def request_page(self, pid):
+        """Mostrar já a selecção. Um novo clique substitui a navegação pendente."""
+        if pid in self.pages:
+            self.show_page(pid)
+            return
+        if self._nav_job:
+            self.after_cancel(self._nav_job)
+        self._highlight_page(pid)
+        self._nav_job = self.after(1, self.show_page, pid)
+
+    def _highlight_page(self, pid):
+        self.tabbar.select(pid if pid != "settings" else "", notify=False)
+        if getattr(self.gear, "_selected", False) != (pid == "settings"):
+            self.gear._selected = pid == "settings"
+            self.gear.configure(fg_color=th.accent_soft() if pid == "settings" else th.SURFACE2)
+
     def show_page(self, pid: str):
+        if self._nav_job:
+            self.after_cancel(self._nav_job)
+            self._nav_job = None
+        self._highlight_page(pid)
         if pid == self.page:
             return
         pg = self.ensure_page(pid)
@@ -500,14 +507,20 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         self.page = pid
         if getattr(self, "_deferred_job", None):
             self.after_cancel(self._deferred_job)
+            self._deferred_job = None
         if getattr(self, "_deferred", None):
-            self._deferred_job = self.after(30, self._run_deferred)
+            self._deferred_job = self.after_idle(self._schedule_section)
         if pid != "settings":
             self.cfg.last_tab = pid
-        self.tabbar.select(pid if pid != "settings" else "", notify=False)
-        self.gear.configure(fg_color=th.accent_soft() if pid == "settings" else th.SURFACE2)
         self.on_page_shown(pid)
-        self.after(40, self.mirror_refresh)  # o ecrã incorporado repinta-se depois de a página mudar
+        if self._refresh_job:
+            self.after_cancel(self._refresh_job)
+        self._refresh_job = self.after(40, self._refresh_visible_mirror)
+
+    def _refresh_visible_mirror(self):
+        self._refresh_job = None
+        if self.cfg.mirror_visible and self.msession is not None:
+            self.mirror_refresh()
 
     def on_page_shown(self, pid: str):
         self._wake.set()  # o nível do logcat depende do separador
@@ -658,8 +671,8 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
     def bind_shortcuts(self):
         b = self.bind_all
         for i, t in enumerate(("device", "apps", "errors", "files"), 1):
-            b("<Control-Key-%d>" % i, lambda e, t=t: self.show_page(t))
-        b("<Control-comma>", lambda e: self.show_page("settings"))
+            b("<Control-Key-%d>" % i, lambda e, t=t: self.request_page(t))
+        b("<Control-comma>", lambda e: self.request_page("settings"))
         b("<F5>", lambda e: self.refresh_now())
         b("<Control-m>", lambda e: self.toggle_mirror_panel())
         b("<Control-Shift-S>", lambda e: self.take_screenshot())
@@ -875,6 +888,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         self._wake.set()
 
     def _on_close(self):
+        self._cancel_page_jobs()
         self._stop.set()
         self._wake.set()
         try:

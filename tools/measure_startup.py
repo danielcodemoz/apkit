@@ -1,4 +1,4 @@
-"""Mede o arranque (Xvfb + adb falso): importação, abertura do ecrã inicial, janela principal visível, páginas.
+"""Mede o arranque (Xvfb + adb falso): importação, inicialização, janela principal visível, páginas.
 Uso: python tools/measure_startup.py [rondas=3] [saida.json]"""
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ t_imp = time.time()
 app = ui.App()
 t_init = time.time()
 res = {"python_ate_imports_s": t_imp - t_proc, "import_s": t_imp - t0, "app_init_s": t_init - t_imp}
-sp_shown = t_init
 shown = None
 t_end = time.time() + 25
 while time.time() < t_end:
@@ -33,7 +32,7 @@ while time.time() < t_end:
     if shown is None and app._splash is None and app.winfo_viewable():
         shown = time.time()
         break
-res["splash_visivel_s"] = (shown - t_init) if shown else None
+res["construcao_janela_s"] = (shown - t_init) if shown else None
 res["arranque_total_s"] = (shown - t_proc) if shown else None
 res["paginas"] = sorted(app.pages)
 print("RESULT", __import__("json").dumps(res))

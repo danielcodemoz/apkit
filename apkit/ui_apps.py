@@ -47,22 +47,22 @@ class AppCard(ctk.CTkFrame):
         self.star = ctk.CTkButton(self, text="", width=28, height=28, corner_radius=14, fg_color="transparent",
                                   hover_color=th.RAISED, command=lambda: app.toggle_fav(entry), border_width=0)
         self.star.grid(row=0, column=1, rowspan=2, padx=(0, 6))
-        mid = self.mid = ctk.CTkFrame(self, fg_color="transparent")
+        mid = self.mid = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
         mid.grid(row=0, column=2, rowspan=2, sticky="w", pady=12)
         self.name_lbl = label(mid, entry.name, 17, "bold")
         self.name_lbl.pack(anchor="w")
         self.pkg_lbl = label(mid, entry.package, 12, color=th.MUTED)
         self.pkg_lbl.pack(anchor="w")
-        self.badges = ctk.CTkFrame(mid, fg_color="transparent")
+        self.badges = ctk.CTkFrame(mid, fg_color="transparent", corner_radius=0)
         self.badges.pack(anchor="w", pady=(6, 0))
-        right = self.right = ctk.CTkFrame(self, fg_color="transparent")
+        right = self.right = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
         right.grid(row=0, column=3, rowspan=2, padx=(8, 16), pady=12, sticky="e")
         self._narrow = False
         self.v_phone = label(right, "", 12, color=th.MUTED, anchor="e")
         self.v_phone.pack(anchor="e")
         self.v_apk = label(right, "", 12, color=th.MUTED, anchor="e")
         self.v_apk.pack(anchor="e")
-        row = ctk.CTkFrame(right, fg_color="transparent")
+        row = ctk.CTkFrame(right, fg_color="transparent", corner_radius=0)
         row.pack(anchor="e", pady=(8, 0))
         try:  # largura fixa para caber «⠋ A instalar…» sem o botão mexer
             wmax = int(F(13, "bold").measure("⠋ " + T("btn.installing"))) + 26 + 25
@@ -213,7 +213,7 @@ class AppsMixin:
         b = btn(hd.actions, "", self.refresh_now, "tool", "refresh", height=th.H_MD)
         hd.add(b)
         tip(b, T("btn.refresh"))
-        opt = ctk.CTkFrame(f, fg_color="transparent")
+        opt = ctk.CTkFrame(f, fg_color="transparent", corner_radius=0)
         opt.grid(row=1, column=0, sticky="ew", padx=th.PAD, pady=(4, 6))
         self.dg_var = tk.BooleanVar(value=self.cfg.allow_downgrade)
         switch(opt, T("opt.downgrade"), self.dg_var, command=self.on_dg).pack(side="left")
@@ -224,7 +224,7 @@ class AppsMixin:
         self.cards_frame = ctk.CTkScrollableFrame(f, fg_color="transparent", corner_radius=0)
         self.cards_frame.grid(row=2, column=0, sticky="nsew", padx=(th.PAD - 6, th.PAD - 14), pady=(0, 4))
         self.cards_frame.columnconfigure(0, weight=1)
-        foot = ctk.CTkFrame(f, fg_color="transparent")
+        foot = ctk.CTkFrame(f, fg_color="transparent", corner_radius=0)
         foot.grid(row=3, column=0, sticky="ew", padx=th.PAD, pady=(0, 10))
         ctk.CTkLabel(foot, text="", image=icons.icon("info", "faint", 16)).pack(side="left")
         label(foot, T("drop.hint"), 12, color=th.FAINT).pack(side="left", padx=6)
@@ -255,7 +255,7 @@ class AppsMixin:
     def _welcome_card(self, parent):
         """Lista vazia (primeiro arranque ou sem apps): ecrã de boas-vindas em vez de uma lista em branco."""
         c = card(parent)
-        inner = ctk.CTkFrame(c, fg_color="transparent")
+        inner = ctk.CTkFrame(c, fg_color="transparent", corner_radius=0)
         inner.pack(padx=24, pady=(26, 22))
         ring = ctk.CTkFrame(inner, width=72, height=72, corner_radius=36, fg_color=th.pick(th.RAISED))
         ring.pack()
@@ -263,7 +263,7 @@ class AppsMixin:
         ctk.CTkLabel(ring, text="", image=icons.icon("install", "accent", 34)).place(relx=0.5, rely=0.5, anchor="center")
         label(inner, T("welcome.title"), 20, "bold", anchor="center").pack(pady=(14, 4))
         label(inner, T("welcome.sub"), 13, color=th.MUTED, wraplength=460, justify="center", anchor="center").pack()
-        row = ctk.CTkFrame(inner, fg_color="transparent")
+        row = ctk.CTkFrame(inner, fg_color="transparent", corner_radius=0)
         row.pack(pady=(16, 0))
         btn(row, T("welcome.pick"), self.pick_apks, "primary", "folder_open", height=th.H_LG).pack(side="left", padx=4)
         btn(row, T("btn.add_app"), self.add_app, "secondary", height=th.H_LG).pack(side="left", padx=4)
@@ -1096,7 +1096,7 @@ class AppsMixin:
             for perm, granted in sorted(det.runtime.items()):
                 v = tk.BooleanVar(value=granted)
                 vars_[perm] = v
-                row = ctk.CTkFrame(sc, fg_color="transparent")
+                row = ctk.CTkFrame(sc, fg_color="transparent", corner_radius=0)
                 row.pack(fill="x", pady=2, padx=6)
 
                 def toggle(p=perm, var=v):

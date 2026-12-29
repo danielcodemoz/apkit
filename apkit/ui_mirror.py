@@ -84,7 +84,7 @@ class MirrorMixin:
             self.msep.bind("<ButtonRelease-1>", self._sash_up)
             self.msep.bind("<Double-Button-1>", self._sash_reset)
         self.mcol.rowconfigure(2 if emb else 99, weight=1)
-        head = ctk.CTkFrame(self.mcol, fg_color="transparent")
+        head = ctk.CTkFrame(self.mcol, fg_color="transparent", corner_radius=0)
         head.grid(row=0, column=0, sticky="ew", padx=14, pady=(10, 0))
         head.columnconfigure(0, weight=1)
         title = label(head, T("mir.title"), 15, "bold")
@@ -115,10 +115,10 @@ class MirrorMixin:
         self.diag_btn = btn(st, T("diag.button"), self.export_diagnostic, "ghost", "bug", height=th.H_SM, size=12)
         self.diag_btn.grid(row=3, column=0, sticky="w", padx=10, pady=(0, 10))
 
-        self.mbody = ctk.CTkFrame(self.mcol, fg_color="transparent")
+        self.mbody = ctk.CTkFrame(self.mcol, fg_color="transparent", corner_radius=0)
         self.mbody.columnconfigure(0, weight=1)
         self.mbody.rowconfigure(0, weight=1)
-        self.mir_area = ctk.CTkFrame(self.mbody, fg_color="transparent")
+        self.mir_area = ctk.CTkFrame(self.mbody, fg_color="transparent", corner_radius=0)
         self.bezel = ctk.CTkFrame(self.mir_area, fg_color=th.MIRROR_BG, border_color=th.BORDER, border_width=2, corner_radius=16)
         self.host = tk.Frame(self.bezel, bg=th.pick(th.MIRROR_BG), highlightthickness=0, bd=0)
         self.mir_ph = tk.Label(self.host, text="", bg=th.pick(th.MIRROR_BG), fg=th.pick(th.MUTED), justify="center",
@@ -177,7 +177,7 @@ class MirrorMixin:
             self.tool_btns[key] = b
         self.rec_btn = self.tool_btns["rec"]
 
-        self.m_foot = ctk.CTkFrame(self.mcol, fg_color="transparent")
+        self.m_foot = ctk.CTkFrame(self.mcol, fg_color="transparent", corner_radius=0)
         self.m_foot.grid(row=4, column=0, sticky="ew", padx=14, pady=(0, 8))
         self.m_foot.columnconfigure(1, weight=1)
         btn(self.m_foot, T("btn.open_folder"), lambda: self.open_folder(paths.app_dir(self.out_label())), "ghost", "folder",
@@ -817,7 +817,7 @@ class MirrorMixin:
                 self.close_btn.grid_remove()
         en = "normal" if self.device_ready else "disabled"
         for k, b in self.tool_btns.items():
-            if k != "more":
+            if k not in ("more", "rec") and b.cget("state") != en:
                 b.configure(state=en)
         self.render_rec()
 

@@ -323,7 +323,7 @@ class ExamplesPanel:
         top.configure(bg=th.pick(th.BORDER))
         outer = ctk.CTkFrame(top, fg_color=th.SURFACE, corner_radius=0)
         outer.pack(padx=1, pady=1, fill="both", expand=True)
-        head = ctk.CTkFrame(outer, fg_color="transparent")
+        head = ctk.CTkFrame(outer, fg_color="transparent", corner_radius=0)
         head.pack(fill="x", padx=14, pady=(12, 2))
         label(head, title, 15, "bold").pack(side="left")
         x = btn(head, "", self.close, "ghost", "x", height=th.H_SM)
@@ -418,10 +418,10 @@ class TabBar(ctk.CTkFrame):
 
         self.logo_img = ctk.CTkImage(light_image=_icon.make_icon(96), dark_image=_icon.make_icon(96), size=(28, 28))
         ctk.CTkLabel(self, text="", image=self.logo_img, width=28, height=28).pack(side="left", padx=(14, 0))
-        self.inner = ctk.CTkFrame(self, fg_color="transparent")
+        self.inner = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
         self.inner.pack(side="left", padx=(8, 0))
         for tid, text, ic in tabs:
-            cell = ctk.CTkFrame(self.inner, fg_color="transparent")
+            cell = ctk.CTkFrame(self.inner, fg_color="transparent", corner_radius=0)
             cell.pack(side="left", padx=2)
             b = ctk.CTkButton(cell, text=text, image=icons.icon(ic, "muted", 18), compound="left", height=40, width=110,
                               corner_radius=6, fg_color="transparent", hover_color=th.RAISED, text_color=th.MUTED,
@@ -430,7 +430,7 @@ class TabBar(ctk.CTkFrame):
             ln = ctk.CTkFrame(cell, width=1, height=2, fg_color="transparent", corner_radius=1)  # width=1: o padrão (200) alargava cada separador
             ln.pack(side="top", fill="x", padx=10)
             self.buttons[tid], self.lines[tid] = b, ln
-        self.right = ctk.CTkFrame(self, fg_color="transparent")
+        self.right = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
         self.right.pack(side="right", padx=12)
         self.current = ""
 
@@ -445,8 +445,13 @@ class TabBar(ctk.CTkFrame):
                 b._tipped = True
 
     def select(self, tid: str, notify: bool = True) -> None:
+        if tid == self.current:
+            return
         ic = {t[0]: t[2] for t in self.tabs}
-        for t, b in self.buttons.items():
+        for t in (self.current, tid):
+            if t not in self.buttons:
+                continue
+            b = self.buttons[t]
             on = t == tid
             b.configure(text_color=th.accent() if on else th.MUTED, image=icons.icon(ic[t], "accent" if on else "muted", 18),
                         font=F(14, "bold" if on else "normal"))
@@ -580,7 +585,7 @@ class PageHeader(ctk.CTkFrame):
     def __init__(self, master, title: str, subtitle: str = "", **kw):
         super().__init__(master, fg_color="transparent", **kw)
         self.columnconfigure(0, weight=1)
-        self.titles = ctk.CTkFrame(self, fg_color="transparent")
+        self.titles = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
         self.titles.grid(row=0, column=0, sticky="w")
         self.title_lbl = label(self.titles, title, 24, "bold")
         self.title_lbl.pack(anchor="w")

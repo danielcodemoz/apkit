@@ -527,7 +527,7 @@ class ErrorsMixin:
         self.chk_frame = ctk.CTkFrame(f, fg_color=th.SURFACE, border_width=1, border_color=th.BORDER, corner_radius=12)
         self.chk_frame.columnconfigure(0, weight=1)
         self.chk_frame.rowconfigure(2, weight=1)
-        top = ctk.CTkFrame(self.chk_frame, fg_color="transparent")
+        top = ctk.CTkFrame(self.chk_frame, fg_color="transparent", corner_radius=0)
         top.grid(row=0, column=0, sticky="ew", padx=18, pady=(14, 4))
         top.columnconfigure(0, weight=1)
         self.chk_title = label(top, "", 15, "bold")
@@ -539,7 +539,7 @@ class ErrorsMixin:
         self.chk_prog.set(0)
         self.chk_list = ctk.CTkScrollableFrame(self.chk_frame, fg_color="transparent")
         self.chk_list.grid(row=2, column=0, sticky="nsew", padx=10)
-        add = ctk.CTkFrame(self.chk_frame, fg_color="transparent")
+        add = ctk.CTkFrame(self.chk_frame, fg_color="transparent", corner_radius=0)
         add.grid(row=3, column=0, sticky="ew", padx=18, pady=(4, 14))
         self.chk_entry = entry(add, placeholder_text=T("chk.add_ph"))
         self.chk_entry.pack(side="left", fill="x", expand=True)
@@ -578,7 +578,7 @@ class ErrorsMixin:
         items += [(c["id"], c["text"], True) for c in self.chk_data["custom"]]
         done_custom = {c["id"]: c["done"] for c in self.chk_data["custom"]}
         for iid, text, custom in items:
-            row = ctk.CTkFrame(self.chk_list, fg_color="transparent")
+            row = ctk.CTkFrame(self.chk_list, fg_color="transparent", corner_radius=0)
             row.pack(fill="x", pady=2)
             row.columnconfigure(0, weight=1)
             done = done_custom.get(iid, False) if custom else self.chk_data["done"].get(iid, False)
