@@ -8,7 +8,9 @@ que podes mostrar ou ocultar. Por omissão o ecrã abre na **janela do scrcpy** 
 
 O separador **Apps** começa vazio. **Abrir lista anterior** recupera as entradas guardadas sem pesquisar em Documentos ou Transferências. Para a versão portátil, extraia a pasta inteira, incluindo `_internal` e `scrcpy`, antes de abrir o executável.
 
-> v0.2.8 · [CHANGELOG](CHANGELOG.md) · scrcpy 5.0.1 (Genymobile, Apache-2.0) e adb vêm **incluídos** no zip.
+**Actualização no Windows** — Execute o instalador 0.2.9 por cima da instalação anterior, sem desinstalar. No fim pode activar a consulta automática ao GitHub ao abrir a aplicação. Em Definições também pode verificar manualmente. O APKit só aceita o instalador x64 de uma versão estável mais recente de [apkit-site](https://github.com/danielcodemoz/apkit-site/releases), com nome, tamanho e SHA-256 validados. Termine gravações e transferências antes de confirmar a instalação. Os ficheiros extra da pasta anterior ficam na cópia de segurança. O ZIP portátil continua disponível em separado.
+
+> v0.2.9 · [CHANGELOG](CHANGELOG.md) · scrcpy 5.0.1 (Genymobile, Apache-2.0) e adb vêm **incluídos** no zip.
 
 ## Como usar (português)
 
@@ -40,7 +42,7 @@ O separador **Apps** começa vazio. **Abrir lista anterior** recupera as entrada
 10. **Definições** (guardadas em `%APPDATA%\APKit`): **8 temas** com pré-visualização em directo (Seguir o Windows, Escuro,
     Claro, Pastel, Azul-nocturno, Grafite, Sépia/Papel, Alto contraste) e cor de destaque por tema; idioma PT/EN; janela;
     opções do ecrã (resolução, bit rate, ecrã desligado, mostrar toques, áudio, abrir ao ligar, botão direito, método de
-    gravação); pasta de saída; registo de erros; actualizações (opcional, desligado por omissão); repor predefinições; **Sobre**
+    gravação); pasta de saída; registo de erros; actualizações (opcional, com confirmação); repor predefinições; **Sobre**
     (créditos e licenças do scrcpy); **Diagnóstico (ZIP)** com registos (`%APPDATA%\APKit\logs`), versões do adb/scrcpy e o último erro do scrcpy.
 
 ### Atalhos

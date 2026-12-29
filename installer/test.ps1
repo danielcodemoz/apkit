@@ -11,7 +11,7 @@ foreach($name in @('APKit.exe','APKit.ico','scrcpy/adb.exe','scrcpy/scrcpy.exe',
     $writer.Dispose()
 }
 $zip.Dispose()
-$src=$source.Replace('internal static int Run','static int Main')
+$src=$source.Replace('internal static int Run','static int Main(string[] argv){return Run(argv);} internal static int Run')
 $dest=Join-Path $dir 'App'
 function Test-Package([string]$code,[int]$expected,[string]$mode) {
     $probe=Join-Path $dir 'probe.exe'
@@ -32,3 +32,35 @@ Test-Package $demo 2 install
 Test-Package $demo 0 remove
 if((Test-Path "$dest\APKit.exe") -or !(Test-Path "$dest\NOTICE") -or !(Test-Path "$dest\user.txt")){throw 'Removal'}
 Write-Output 'PASS checksum, extraction, no overwrite, preserve additions and modified files'
+
+# Simulate a registered 0.2.8 tree, including a user file, without touching HKCU.
+$exercise=@'
+    static int Main(string[] args) {
+        var root=args[0];
+        var main=Path.Combine(root,"APKit.exe");
+        var note=Path.Combine(root,"user.txt");
+        Directory.CreateDirectory(root);
+        File.WriteAllText(main,"old");
+        File.WriteAllText(note,"personal");
+        File.WriteAllText(Path.Combine(root,"APKit-Remover.exe"),"uninstaller");
+        File.WriteAllText(Path.Combine(root,"APKit-0.2.8.zip"),"previous");
+        try { Upgrade(root,"0.2.9",d=>{},()=>{}); return 1; } catch(IOException) {}
+        try { Upgrade(root,"0.2.8",d=>{},()=>{throw new IOException("registry");}); return 2; } catch(IOException) {}
+        if(File.ReadAllText(main)!="old" || File.ReadAllText(note)!="personal")return 3;
+        using(File.Open(main,FileMode.Open,FileAccess.Read,FileShare.None)){
+            try{Upgrade(root,"0.2.8",d=>{},()=>{});return 4;}catch(IOException){}
+        }
+        string backup=Upgrade(root,"0.2.8",d=>File.WriteAllText(Path.Combine(d,"APKit-Remover.exe"),"new"),()=>{});
+        if(File.ReadAllText(main)!="demo" || File.ReadAllText(Path.Combine(backup,"user.txt"))!="personal" ||
+            File.ReadAllText(Path.Combine(backup,"APKit.exe"))!="old")return 5;
+        return 0;
+    }
+'@
+$probe=Join-Path $dir 'upgrade.exe'
+$src2=$source.Replace('PACKAGE_SHA256',(Get-FileHash $pkg).Hash.ToLowerInvariant()).Replace('internal static int Run',$exercise+[Environment]::NewLine+'internal static int Run')
+[IO.File]::WriteAllText("$dir\upgrade.cs",$src2)
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /out:$probe "/resource:$pkg,APKit.zip" /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "$dir\upgrade.cs"
+if($LASTEXITCODE){throw 'Compile upgrade'}
+& $probe "$dir\APKit old"
+if($LASTEXITCODE){throw "Upgrade failed $LASTEXITCODE"}
+Write-Output 'PASS upgrade 0.2.8, lock, rollback, previous copy and downgrade rejection'
