@@ -57,7 +57,7 @@ internal static class Payload {
     // Never run the previous uninstaller or remove user files.
     internal static string Upgrade(string root, string previous, Action<string> prepare, Action commit) {
         Version old;
-        if(!Version.TryParse(previous,out old) || old>=new Version("0.2.9") || old<new Version("0.2.6"))
+        if(!Version.TryParse(previous,out old) || old>=new Version("0.2.10") || old<new Version("0.2.6"))
             throw new IOException("Esta instalação não é de uma versão anterior compatível.");
         root=Path.GetFullPath(root).TrimEnd('\\');
         CheckParent(root);
@@ -87,7 +87,7 @@ internal static class Payload {
         try {
             string root=Path.GetFullPath(args[1]).TrimEnd('\\');
             CheckParent(root);
-            string archive=Path.Combine(root,"APKit-0.2.9.zip");
+            string archive=Path.Combine(root,"APKit-0.2.10.zip");
             if(args[0]=="remove") {
                 using(var f=File.OpenRead(archive)) Unpack(root,f,true);
                 File.Delete(archive);
@@ -96,7 +96,7 @@ internal static class Payload {
             if(args[0]!="install" || args.Length!=3 || Directory.Exists(root) || File.Exists(root)) return 2;
             string stage=root+"-"+Guid.NewGuid().ToString("N");
             Directory.CreateDirectory(stage);
-            archive=Path.Combine(stage,"APKit-0.2.9.zip");
+            archive=Path.Combine(stage,"APKit-0.2.10.zip");
             try {
                 using(var input=typeof(Payload).Assembly.GetManifestResourceStream("APKit.zip")) {
                     if(input==null) throw new InvalidDataException("Missing package");

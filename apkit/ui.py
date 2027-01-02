@@ -224,11 +224,11 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             except Exception:
                 log.exception("construção diferida")
         if q:
-            self._deferred_job = self.after_idle(self._schedule_section)
+            self._schedule_section()
 
     def _schedule_section(self):
-        # O tempo de desenho não deve consumir o intervalo entre dois blocos.
-        self._deferred_job = self.after(45, self._run_deferred)
+        # Um fluxo contínuo de eventos não deve adiar indefinidamente o terminal e as macros.
+        self._deferred_job = self.after(16, self._run_deferred)
 
     def flush_deferred(self):
         """Termina já o que ficou por construir (testes, verificação de layout, e acções que precisam desses controlos)."""
@@ -512,7 +512,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             self.after_cancel(self._deferred_job)
             self._deferred_job = None
         if getattr(self, "_deferred", None):
-            self._deferred_job = self.after_idle(self._schedule_section)
+            self._schedule_section()
         if pid != "settings":
             self.cfg.last_tab = pid
         self.on_page_shown(pid)
@@ -730,10 +730,15 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         return parsers.pick_device(devices)
 
     def _poll_once(self):
+        selection = self.sel_serial
         devices, err = self.adb.devices()
+        if selection != self.sel_serial:
+            return
         dev = self.choose_device(devices)
         info = live = mem = None
         orient = None
+        if selection != self.sel_serial:
+            return
         self.adb.set_serial(dev.serial if dev else None)
         ready = bool(dev and dev.ready)
         if ready and not (self.dev_info.get("serial") == dev.serial and self.dev_info.get("name")):
@@ -748,7 +753,11 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         versions = None
         if ready and page == "apps" and now >= self._versions_due:
             self._versions_due = now + self.VERSIONS_SEC
-            versions = {e.package: self.adb.package_info(e.package) for e in list(self.cfg.apps)}
+            versions = {}
+            for entry in list(self.cfg.apps):
+                if self._stop.is_set() or selection != self.sel_serial or self.page != page:
+                    break
+                versions[entry.package] = self.adb.package_info(entry.package)
         pids = None
         e = self.selected_entry()
         if ready and e and now >= self._pids_due:
@@ -757,10 +766,30 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         if ready and self.mirror_embedded_active() and self.msession.aspect[0] == 0 and now >= self._orient_due:  # só sem a proporção do Win32
             self._orient_due = now + self.ORIENT_SEC
             orient = self.adb.orientation()
-        self.post(lambda: self._on_poll(dev, devices, err, info, versions, live, mem, orient, pids))
+        def apply():
+            if selection == self.sel_serial and self.adb.serial == (dev.serial if dev else None):
+                self._on_poll(dev, devices, err, info, versions, live, mem, orient, pids)
+        self.post(apply)
 
     def _on_poll(self, dev, devices, err, info, versions, live, mem, orient, pids=None):
         was_ready = self.device_ready
+        switched = was_ready and dev and dev.ready and self.device.serial != dev.serial
+        if was_ready and (switched or not dev or not dev.ready):
+            self.pkg_info.clear()
+            self.dev_info = {}
+            self.mem, self.live, self.quick = {}, {}, {}
+            self._prev_cpu = None
+            self.running_pkgs.clear()
+            self.pids.clear()
+            self._recent_fatal.clear()
+            for history in self.hist.values():
+                history.clear()
+            self.invalidate_files()
+            if switched:
+                self.stop_mirror()
+                if self.rec and not self.rec_busy:
+                    self.finish_record(lost=True)
+            self._live_due = self._orient_due = 0
         self.device, self.adb_error, self.devices = dev, err, devices
         self.device_ready = bool(dev and dev.ready)
         changed_status = False
@@ -797,10 +826,12 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             self.render_device()
         self.ensure_logcat()
         self.on_orientation(orient)
-        if self.device_ready and not was_ready:
+        if self.device_ready and (not was_ready or switched):
             self._versions_due = 0.0
             self._pids_due = 0.0
             self.on_device_connected()
+            if self.page == 'files':
+                self.files_enter()
             self._wake.set()
         elif was_ready and not self.device_ready:
             self.on_device_lost()
@@ -853,10 +884,13 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
         # loop de eventos aninhado; se o reagendamento ficasse para o fim, a fila deixava de ser processada
         # enquanto o diálogo estivesse aberto (ex.: o interruptor de permissões nunca recebia o resultado).
         if not self._stop.is_set():
-            self.after(100, self._pump)
-        self.lag.sample(self.msession is not None, self.page)
+            backlog = not self._ui_q.empty() or not self._log_q.empty()
+            self.after(12 if backlog else 50, self._pump)
+        self.lag.sample(self.msession is not None, self.page, getattr(self, "_last_delay", .05))
+        if not self._stop.is_set():
+            self._last_delay = .012 if backlog else .05
         try:
-            deadline = time.perf_counter() + 0.012
+            deadline = time.perf_counter() + 0.006
             for _ in range(60):
                 if time.perf_counter() >= deadline:
                     break

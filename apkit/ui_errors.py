@@ -171,7 +171,10 @@ class ErrorsMixin:
         pkg = e.package if e else ""
         added = False
         min_level = "info" if pkg else "error"
+        deadline = time.perf_counter() + .005
         for _ in range(400):
+            if time.perf_counter() >= deadline:
+                break
             try:
                 stream, line = self._log_q.get_nowait()
             except queue.Empty:

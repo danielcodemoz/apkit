@@ -130,7 +130,7 @@ jobs:
           name: APKit-windows-x64
           path: |
             APKit-windows-x64.zip
-            installer/APKit-0.2.9-Setup-x64.exe
+            installer/APKit-0.2.10-Setup-x64.exe
           retention-days: 7
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -147,5 +147,5 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: |
           python tools/release_notes.py "$env:GITHUB_REF_NAME" | Out-File -Encoding utf8 notes.md
-          gh release create "$env:GITHUB_REF_NAME" APKit-windows-x64.zip installer/APKit-0.2.9-Setup-x64.exe --repo "$env:GITHUB_REPOSITORY" --title "APKit $env:GITHUB_REF_NAME" --notes-file notes.md
+          gh release create "$env:GITHUB_REF_NAME" APKit-windows-x64.zip installer/APKit-0.2.10-Setup-x64.exe --repo "$env:GITHUB_REPOSITORY" --title "APKit $env:GITHUB_REF_NAME" --notes-file notes.md
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
