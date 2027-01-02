@@ -57,6 +57,8 @@ class MirrorMixin:
         self._col_w = EMB_W_MIN + 60 if self.embedded_mode() else MIRROR_W_MAX
         self._box = (0, 0)
         self._cfg_job = None
+        self._panel_job = None
+        self._resume_panel = False
         self._empty_on = True
         self._mirror_retries = 0  # repetições silenciosas da abertura (a 1.ª abertura falhava e a 2.ª funcionava)
         self._retry_job = None
@@ -72,6 +74,7 @@ class MirrorMixin:
 
     # ------------------------------------------------------------------ construção
     def build_mirror_column(self, parent):
+        self._cancel_panel_job()
         self.mcol = ctk.CTkFrame(parent, width=self._col_w, fg_color=th.SURFACE, corner_radius=0)
         self.mcol.grid_propagate(False)
         self.mcol.columnconfigure(0, weight=1)
@@ -260,7 +263,11 @@ class MirrorMixin:
             return
         if self._cfg_job:
             self.after_cancel(self._cfg_job)
-        self._cfg_job = self.after(150, self.adapt_column)
+        self._cfg_job = self.after(100, self._finish_resize)
+
+    def _finish_resize(self):
+        self._cfg_job = None
+        self.adapt_column()
 
     def col_target_w(self) -> int:
         """Largura (px lógicos) da coluna do ecrã. Incorporado: a escolhida pelo utilizador (divisor) ou, por omissão, a que
@@ -291,7 +298,6 @@ class MirrorMixin:
 
     def adapt_column(self):
         """A coluna respeita a largura da janela (ver `col_target_w`)."""
-        self._cfg_job = None
         try:
             self.adapt_topbar()
             self._set_col_w(self.col_target_w())
@@ -321,8 +327,8 @@ class MirrorMixin:
         right = self.winfo_rootx() + self.winfo_width()
         w_log = int((right - e.x_root) / sc)
         lw = max(self.logical_width(), 1)
-        hi = max(EMB_W_MIN, min(int(lw * EMB_PCT_MAX), lw - 520))
-        w_log = max(EMB_W_MIN, min(w_log, hi))
+        hi = max(MIRROR_W_MIN, min(int(lw * EMB_PCT_MAX), lw - EMB_LEFT_MIN))
+        w_log = min(hi, max(EMB_W_MIN, w_log))
         self.cfg.mirror_col_pct = max(25, min(65, int(round(w_log * 100 / lw))))
         self._set_col_w(w_log)
 
@@ -340,23 +346,49 @@ class MirrorMixin:
     def apply_mirror_visibility(self, initial: bool = False):
         if self.cfg.mirror_visible:
             self.msep.grid(row=0, column=1, sticky="ns")
+            # grid_forget resets Tk's DONT_PROPAGATE flag. Without it the
+            # requested width silently becomes the natural width of the controls.
+            self.mcol.grid_propagate(False)
             self.mcol.grid(row=0, column=2, sticky="ns")
             self.body.columnconfigure(2, weight=0)
         else:
-            self.mcol.grid_forget()
-            self.msep.grid_forget()
+            self.mcol.grid_remove()
+            self.msep.grid_remove()
         if hasattr(self, "mirror_btn"):
             on = self.cfg.mirror_visible
             self.mirror_btn.configure(text="" if getattr(self, "_tb_level", 0) >= 1 else (T("btn.mirror_hide") if on else T("btn.mirror_show")),
                                       width=34 if getattr(self, "_tb_level", 0) >= 1 else 0,
                                       image=icons.icon("eye_off" if on else "eye", "text", 17))
 
+    def _cancel_panel_job(self):
+        if self._panel_job is not None:
+            self.after_cancel(self._panel_job)
+            self._panel_job = None
+
+    def _restore_panel(self):
+        self._panel_job = None
+        if not self.cfg.mirror_visible or self._stop.is_set():
+            return
+        # Re-evaluate after mapping, including a resize or DPI change while hidden.
+        self._set_col_w(self.col_target_w(), force=True)
+        if self.embedded_mode():
+            self._soon_layout()
+        resume, self._resume_panel = self._resume_panel, False
+        if resume and self.device_ready and self.embedded_mode() and not self.mirror_alive():
+            self.start_mirror()
+
     def toggle_mirror_panel(self):
+        self._cancel_panel_job()
         self.cfg.mirror_visible = not self.cfg.mirror_visible
         self.save_cfg()
-        self.apply_mirror_visibility()
         if not self.cfg.mirror_visible and self.embedded_mode():
-            self.stop_mirror()  # a janela incorporada vive na coluna; a janela própria continua aberta
+            resume = self._resume_panel or self.mirror_alive() or self._retry_job is not None
+            self.stop_mirror()
+            self._resume_panel = resume
+        self.apply_mirror_visibility()
+        if self.cfg.mirror_visible:
+            self._set_col_w(self.col_target_w(), force=True)
+            self._panel_job = self.after(120 if self._resume_panel else 16, self._restore_panel)
         self.render_mirror_state()
 
     def mirror_wanted(self) -> bool:
@@ -449,6 +481,8 @@ class MirrorMixin:
         self._start_loop()
 
     def stop_mirror(self):
+        self._cancel_panel_job()
+        self._resume_panel = False
         c = getattr(self, "_fs_ctl", None)
         if c:
             c.abort()
@@ -464,9 +498,16 @@ class MirrorMixin:
 
     def restart_mirror(self):
         self.stop_mirror()
-        self.after(300, self.start_mirror)
+        self._panel_job = self.after(300, self._restart_if_ready)
+
+    def _restart_if_ready(self):
+        self._panel_job = None
+        if self.device_ready and (not self.embedded_mode() or self.cfg.mirror_visible) and not self._stop.is_set():
+            self.start_mirror()
 
     def shutdown_mirror(self):
+        self._cancel_panel_job()
+        self._cancel_retry()
         if self._loop_job:
             try:
                 self.after_cancel(self._loop_job)
@@ -596,6 +637,8 @@ class MirrorMixin:
     def on_orientation(self, o):
         if o is not None and o != self.orient:
             self.orient = o
+            if self.embedded_mode() and not self.cfg.mirror_col_pct:
+                self.adapt_column()
             self.layout_mirror()
 
     def device_wh(self) -> tuple[int, int]:
@@ -715,7 +758,7 @@ class MirrorMixin:
 
     def layout_mirror(self):
         """(Só modo incorporado) mantém a proporção do telemóvel dentro da coluna."""
-        if not self.embedded_mode() or not hasattr(self, "mir_area") or not self.mir_area.winfo_exists():
+        if not self.cfg.mirror_visible or not self.embedded_mode() or not hasattr(self, "mir_area") or not self.mir_area.winfo_exists():
             return
         aw, ah = self.mir_area.winfo_width(), self.mir_area.winfo_height()
         if aw < 50 or ah < 50:

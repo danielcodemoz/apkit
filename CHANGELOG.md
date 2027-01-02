@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.11] - 2027-01-02
+
+- O painel conserva a largura ao ocultar e voltar a mostrar, inclusive com escala de 175%. Uma sessão activa é retomada ao reabrir.
+- Em Apps, o Histórico regista instalações e reinstalações bem-sucedidas, com pesquisa por aplicação, pacote, versão e modelo.
+- A remoção de um registo, dos registos de uma aplicação ou de todo o histórico exige confirmação e preserva os APKs e os dados do telemóvel.
+
 ## [0.2.10] - 2027-01-02
 
 - Reutilização dos cartões ao mudar favoritos, adicionar ou remover aplicações.

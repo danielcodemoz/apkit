@@ -33,7 +33,7 @@ Test-Package $demo 0 remove
 if((Test-Path "$dest\APKit.exe") -or !(Test-Path "$dest\NOTICE") -or !(Test-Path "$dest\user.txt")){throw 'Removal'}
 Write-Output 'PASS checksum, extraction, no overwrite, preserve additions and modified files'
 
-# Simulate a registered 0.2.9 tree, including a user file, without touching HKCU.
+# Simulate a registered 0.2.10 tree, including a user file, without touching HKCU.
 $exercise=@'
     static int Main(string[] args) {
         var root=args[0];
@@ -43,14 +43,14 @@ $exercise=@'
         File.WriteAllText(main,"old");
         File.WriteAllText(note,"personal");
         File.WriteAllText(Path.Combine(root,"APKit-Remover.exe"),"uninstaller");
-        File.WriteAllText(Path.Combine(root,"APKit-0.2.9.zip"),"previous");
-        try { Upgrade(root,"0.2.10",d=>{},()=>{}); return 1; } catch(IOException) {}
-        try { Upgrade(root,"0.2.9",d=>{},()=>{throw new IOException("registry");}); return 2; } catch(IOException) {}
+        File.WriteAllText(Path.Combine(root,"APKit-0.2.10.zip"),"previous");
+        try { Upgrade(root,"0.2.11",d=>{},()=>{}); return 1; } catch(IOException) {}
+        try { Upgrade(root,"0.2.10",d=>{},()=>{throw new IOException("registry");}); return 2; } catch(IOException) {}
         if(File.ReadAllText(main)!="old" || File.ReadAllText(note)!="personal")return 3;
         using(File.Open(main,FileMode.Open,FileAccess.Read,FileShare.None)){
-            try{Upgrade(root,"0.2.9",d=>{},()=>{});return 4;}catch(IOException){}
+            try{Upgrade(root,"0.2.10",d=>{},()=>{});return 4;}catch(IOException){}
         }
-        string backup=Upgrade(root,"0.2.9",d=>File.WriteAllText(Path.Combine(d,"APKit-Remover.exe"),"new"),()=>{});
+        string backup=Upgrade(root,"0.2.10",d=>File.WriteAllText(Path.Combine(d,"APKit-Remover.exe"),"new"),()=>{});
         if(File.ReadAllText(main)!="demo" || File.ReadAllText(Path.Combine(backup,"user.txt"))!="personal" ||
             File.ReadAllText(Path.Combine(backup,"APKit.exe"))!="old")return 5;
         return 0;
@@ -63,4 +63,4 @@ $src2=$source.Replace('PACKAGE_SHA256',(Get-FileHash $pkg).Hash.ToLowerInvariant
 if($LASTEXITCODE){throw 'Compile upgrade'}
 & $probe "$dir\APKit old"
 if($LASTEXITCODE){throw "Upgrade failed $LASTEXITCODE"}
-Write-Output 'PASS upgrade 0.2.9, lock, rollback, previous copy and downgrade rejection'
+Write-Output 'PASS upgrade 0.2.10, lock, rollback, previous copy and downgrade rejection'

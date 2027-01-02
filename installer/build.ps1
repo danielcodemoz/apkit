@@ -15,8 +15,8 @@ try {
     $source=Join-Path $pwd ('Payload.'+[guid]::NewGuid().ToString('N')+'.cs')
     [IO.File]::WriteAllText($source,$payload)
     try {
-        & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /codepage:65001 /out:APKit-0.2.10-Setup-x64.exe "/resource:$pkg,APKit.zip" /win32manifest:Setup.manifest /win32icon:logo.ico /r:Microsoft.CSharp.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll $source Setup.cs Cover.cs
+        & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /codepage:65001 /out:APKit-0.2.11-Setup-x64.exe "/resource:$pkg,APKit.zip" /win32manifest:Setup.manifest /win32icon:logo.ico /r:Microsoft.CSharp.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll $source Setup.cs Cover.cs
         if($LASTEXITCODE){throw 'C#'}
     } finally {Remove-Item -LiteralPath $source}
-    Get-FileHash .\APKit-0.2.10-Setup-x64.exe
+    Get-FileHash .\APKit-0.2.11-Setup-x64.exe
 } finally {Pop-Location}
