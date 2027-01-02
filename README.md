@@ -8,9 +8,11 @@ que podes mostrar ou ocultar. Por omissão o ecrã abre na **janela do scrcpy** 
 
 O separador **Apps** começa vazio. **Abrir lista anterior** recupera as entradas guardadas sem pesquisar em Documentos ou Transferências. Para a versão portátil, extraia a pasta inteira, incluindo `_internal` e `scrcpy`, antes de abrir o executável.
 
-**Actualização no Windows** — Execute o instalador 0.2.10 por cima da instalação anterior, sem desinstalar. No fim pode activar a consulta automática ao GitHub ao abrir a aplicação. Em Definições também pode verificar manualmente. O APKit só aceita o instalador x64 de uma versão estável mais recente de [apkit-site](https://github.com/danielcodemoz/apkit-site/releases), com nome, tamanho e SHA-256 validados. Termine gravações e transferências antes de confirmar a instalação. Os ficheiros extra da pasta anterior ficam na cópia de segurança. O ZIP portátil continua disponível em separado.
+**Apps → Histórico** mostra as instalações concluídas por este APKit desde a versão 0.2.11, por ordem da mais recente. Pesquise pelo nome, pacote, versão ou modelo. No menu ⋯ de um cartão pode consultar as instalações da aplicação. Apagar um registo, limpar os de uma aplicação ou limpar tudo só afecta o histórico local. A lista anterior continua independente.
 
-> v0.2.10 · [CHANGELOG](CHANGELOG.md) · scrcpy 5.0.1 (Genymobile, Apache-2.0) e adb vêm **incluídos** no zip.
+**Actualização no Windows** — Execute o instalador 0.2.11 por cima da instalação anterior, sem desinstalar. No fim pode activar a consulta automática ao GitHub ao abrir a aplicação. Em Definições também pode verificar manualmente. O APKit só aceita o instalador x64 de uma versão estável mais recente de [apkit-site](https://github.com/danielcodemoz/apkit-site/releases), com nome, tamanho e SHA-256 validados. Termine gravações e transferências antes de confirmar a instalação. Os ficheiros extra da pasta anterior ficam na cópia de segurança. O ZIP portátil continua disponível em separado.
+
+> v0.2.11 · [CHANGELOG](CHANGELOG.md) · scrcpy 5.0.1 (Genymobile, Apache-2.0) e adb vêm **incluídos** no zip.
 
 ## Como usar (português)
 

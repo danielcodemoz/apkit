@@ -1,6 +1,25 @@
 """Textos do guia de primeira ligação e da ligação sem fios (v0.2.5), PT/EN. Juntos a i18n.S no fim de i18n.py."""
 
 N3: dict[str, tuple[str, str]] = {
+    "hist.title": ("Histórico de instalações", "Installation history"),
+    "hist.open": ("Histórico", "History"),
+    "hist.note": ("Instalações concluídas neste PC pelo APKit desde a versão 0.2.11.", "Successful installs from this PC via APKit since version 0.2.11."),
+    "hist.filter": ("Pesquisar aplicação, pacote, versão ou modelo", "Search by app, package, version or model"),
+    "hist.count": ("Instalações {n}   ·   Aplicações {apps}   ·   Versões {versions}", "Installs {n}   ·   Apps {apps}   ·   Versions {versions}"),
+    "hist.app": ("Aplicação", "App"),
+    "hist.version": ("Versão", "Version"),
+    "hist.code": ("Código", "Code"),
+    "hist.date": ("Data e hora", "Date and time"),
+    "hist.device": ("Modelo", "Model"),
+    "hist.remove": ("Apagar registo", "Delete entry"),
+    "hist.package": ("Apagar da app", "Clear for app"),
+    "hist.clear": ("Limpar tudo", "Clear all"),
+    "hist.ask": ("Apagar {n} registo(s) do histórico? Os APKs e as aplicações no telemóvel ficam intactos.", "Delete {n} history record(s)? APK files and apps on the phone will be kept."),
+    "hist.yes": ("Apagar", "Delete"),
+    "hist.none": ("Ainda não há instalações no histórico.", "No installations recorded yet."),
+    "hist.empty": ("Nenhum resultado.", "No matches."),
+    "hist.error": ("Não foi possível aceder ao histórico local.", "Could not access local history."),
+    "hist.write": ("Aplicação instalada. Não foi possível guardar o histórico.", "App installed. Could not save history."),
     # --- guia de primeira ligação
     "gd.title": ("Guia de primeira ligação", "First-connection guide"),
     "gd.next": ("Seguinte", "Next"),

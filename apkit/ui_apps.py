@@ -11,7 +11,7 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-from . import bundle, config as cfgmod, dialogs, exports, icons, installcheck, parsers, paths
+from . import history, bundle, config as cfgmod, dialogs, exports, icons, installcheck, parsers, paths
 from . import theme as th
 from .adbclient import AdbError
 from .axml import ApkError, read_apk
@@ -226,9 +226,17 @@ class AppsMixin:
         self.cards_frame.columnconfigure(0, weight=1)
         foot = ctk.CTkFrame(f, fg_color="transparent", corner_radius=0)
         foot.grid(row=3, column=0, sticky="ew", padx=th.PAD, pady=(0, 10))
+        self.history_button = btn(foot, T("hist.open"), self.open_history, "secondary", "list", height=th.H_SM)
+        self.history_button.pack(side="right", padx=(4, 0))
+        tip(self.history_button, T("hist.title"))
         ctk.CTkLabel(foot, text="", image=icons.icon("info", "faint", 16)).pack(side="left")
         label(foot, T("drop.hint"), 12, color=th.FAINT).pack(side="left", padx=6)
         self.render_cards()
+
+    def open_history(self, package=""):
+        from .ui_history import HistoryDialog
+        HistoryDialog(self, package).run()
+        self.mirror_refresh()
 
     def on_dg(self):
         self.cfg.allow_downgrade = bool(self.dg_var.get())
@@ -736,6 +744,7 @@ class AppsMixin:
     def _install_work(self, path: str, dg: bool, uninstall_first: bool = False, keep_data: bool = False,
                       test_only: bool = False):
         """Executado numa thread. Devolve (info, resultado)."""
+        model = self.dev_info.get("name", "")
         plan = None
         try:
             if bundle.is_bundle(path):
@@ -750,12 +759,20 @@ class AppsMixin:
                 self.adb.uninstall(info.package, keep_data=keep_data)
             if plan:
                 res = self.adb.install_multiple(plan.apks, dg, test_only)
-                if res.ok:
+            else:
+                res = self.adb.install(path, dg, test_only)
+            if res.ok:
+                # One receipt per successful Android install, including batches
+                # and reinstalls. OBB copies are a separate operation.
+                try:
+                    history.record(info, model)
+                except Exception:
+                    log.warning("Could not store installation history")
+                    self.post(lambda: self.toast(T("hist.write"), "warn", 8))
+                if plan:
                     for local, remote in plan.obbs:
                         self.adb.shell("mkdir", "-p", remote.rsplit("/", 1)[0], timeout=10)
                         self.adb.push(local, remote)
-            else:
-                res = self.adb.install(path, dg, test_only)
         finally:
             if plan:
                 plan.cleanup()
@@ -1060,6 +1077,7 @@ class AppsMixin:
         on = d and inst
         items = [
             dict(header=e.name),
+            dict(text=T("hist.title"), icon="list", command=lambda: self.open_history(e.package)),
             dict(text=T("more.info"), icon="info", command=lambda: self.app_info(e), enabled=on),
             dict(text=T("more.perms"), icon="shield", command=lambda: self.app_permissions(e), enabled=on),
             dict(sep=True),
