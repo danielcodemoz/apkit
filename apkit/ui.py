@@ -224,11 +224,11 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             except Exception:
                 log.exception("construção diferida")
         if q:
-            self._deferred_job = self.after_idle(self._schedule_section)
+            self._schedule_section()
 
     def _schedule_section(self):
-        # O tempo de desenho não deve consumir o intervalo entre dois blocos.
-        self._deferred_job = self.after(45, self._run_deferred)
+        # Um fluxo contínuo de eventos não deve adiar indefinidamente o terminal e as macros.
+        self._deferred_job = self.after(16, self._run_deferred)
 
     def flush_deferred(self):
         """Termina já o que ficou por construir (testes, verificação de layout, e acções que precisam desses controlos)."""
@@ -512,7 +512,7 @@ class App(AppsMixin, DeviceMixin, ErrorsMixin, FilesMixin, GuideMixin, MirrorMix
             self.after_cancel(self._deferred_job)
             self._deferred_job = None
         if getattr(self, "_deferred", None):
-            self._deferred_job = self.after_idle(self._schedule_section)
+            self._schedule_section()
         if pid != "settings":
             self.cfg.last_tab = pid
         self.on_page_shown(pid)

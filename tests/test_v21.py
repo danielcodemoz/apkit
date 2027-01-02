@@ -146,7 +146,7 @@ def test_no_feature_is_hidden_by_default(tmp_path, monkeypatch):
         for k in ("ctx.inspect", "ctx.color", "ctx.coords", "ctx.copy_screen", "tool.fullscreen"):
             assert T(k) in texts, k
         a.show_page("device")
-        pump(a, 0.3)
+        assert wait_until(a, lambda: hasattr(a, "term_in") and a.term_in.winfo_exists(), 4)
         assert T("macro.open") in " ".join(w.cget("text") for w in _all_buttons(a.pages["device"]))
     finally:
         close_app(a)

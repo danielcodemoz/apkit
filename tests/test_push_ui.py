@@ -124,7 +124,8 @@ def test_drop_of_multiple_apks_and_folder_with_accents(app, tmp_path):
     app.install_many = lambda files: seen.append(sorted(Path(f).name for f in files))
     app.show_page("apps")
     app.on_drop(Ev(app, [str(d)], app.cards_frame))
-    assert seen and len(seen[0]) >= 1 and all(n.endswith(".apk") for n in seen[0])
+    assert wait_until(app, lambda: bool(seen), 4)
+    assert seen == [sorted([Path(a1).name, Path(a2).name])]
 
 
 def test_drop_zone_highlight_follows_enter_and_leave(app):

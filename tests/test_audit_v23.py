@@ -111,7 +111,7 @@ def test_screenshot_and_recording(app, monkeypatch, tmp_path):
 
 def test_terminal_and_macro_run_without_blocking_ui(app):
     app.show_page("device")
-    pump(app, 0.4)
+    assert wait_until(app, lambda: hasattr(app, "term_in") and app.term_in.winfo_exists(), 4)
     app.term_in.insert(0, "getprop ro.build.version.release")
     t0 = time.perf_counter()
     app.term_run()
