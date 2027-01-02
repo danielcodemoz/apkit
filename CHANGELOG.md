@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.10] - 2027-01-02
+
+- Reutilização dos cartões ao mudar favoritos, adicionar ou remover aplicações.
+- Leitura de APK e pesquisa de pastas largadas em segundo plano.
+- Listas de ficheiros em lotes com progresso. Pedidos antigos perdem efeito quando muda a pasta ou o dispositivo.
+- Renovação dos dados de diagnóstico ao trocar de dispositivo e processamento mais frequente da fila sob carga.
+
 ## [0.2.6] - 2026-12-02
 
 Corrige o ícone da janela/barra de tarefas e deixa a interface mais fluida (sem mudar funções).

@@ -304,8 +304,9 @@ class DeviceMixin:
         if not self.device_ready:
             return
 
+        serial = self.adb.serial
         def done(q):
-            if isinstance(q, Exception) or not q:
+            if serial != self.adb.serial or isinstance(q, Exception) or not q:
                 return
             self.quick = q
             if hasattr(self, "qvars"):
@@ -432,6 +433,8 @@ class DeviceMixin:
         self._menus.append(m)
 
     def set_serial(self, serial: str):
+        if self.device_ready and self.device and self.device.serial != serial:
+            self._on_poll(None, self.devices, "", None, None, None, None, None)
         self.sel_serial = serial
         self.dev_info = {}
         self.adb.set_serial(serial)

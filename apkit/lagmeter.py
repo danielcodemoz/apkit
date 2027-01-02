@@ -1,5 +1,5 @@
 """Medidor de atrasos do ciclo da interface (v0.2.5). Uma janela do scrcpy incorporada partilha a fila de entrada com o
-Tk: se o Tk fica ocupado, o vídeo engasga. Mede-se de borla com o `_pump` (que devia correr de 100 em 100 ms)."""
+Tk: se o Tk fica ocupado, o vídeo engasga. Mede-se de borla com o `_pump` (intervalo adaptativo)."""
 from __future__ import annotations
 
 import logging
@@ -22,12 +22,12 @@ class LagMeter:
         self.worst_page = ""
         self.log_every = 0.0
 
-    def sample(self, active: bool, page: str = "") -> float:
+    def sample(self, active: bool, page: str = "", expected: float | None = None) -> float:
         """Regista um disparo do temporizador; devolve o atraso (s). Só conta com o ecrã aberto (`active`)."""
         now = self.clock()
         late = 0.0
         if self.last and active:
-            late = max(now - self.last - self.EXPECTED, 0.0)
+            late = max(now - self.last - (self.EXPECTED if expected is None else expected), 0.0)
             self.samples += 1
             self.total += late
             if late > self.BAD:

@@ -241,16 +241,32 @@ class AppsMixin:
     def render_cards(self):
         if "apps" not in self.pages:
             return
-        for w in self.cards_frame.winfo_children():
-            w.destroy()
-        self.cards.clear()
-        if not self.cfg.apps:
-            self._welcome_card(self.cards_frame).grid(row=0, column=0, sticky="ew", padx=6, pady=(14, 6))
-        for i, e in enumerate(self.sorted_apps()):
-            c = AppCard(self.cards_frame, self, e)
-            c.grid(row=i, column=0, sticky="ew", padx=6, pady=5)
-            self.cards[e.package] = c
-        self.register_drop(self.cards_frame)
+        # Reuse widgets and their DnD bindings. Commands capture the entry by identity.
+        old = self.cards.copy()
+        ordered = self.sorted_apps()
+        keep = {e.package: e for e in ordered}
+        for pkg, widget in old.items():
+            if widget.entry is not keep.get(pkg) or widget.master is not self.cards_frame:
+                widget.destroy()
+                self.cards.pop(pkg, None)
+        if not ordered:
+            if not self.cards_frame.winfo_children():
+                self._welcome_card(self.cards_frame).grid(row=0, column=0, sticky="ew", padx=6, pady=(14, 6))
+                self.register_drop(self.cards_frame)
+            return
+        if not self.cards:
+            for child in self.cards_frame.winfo_children():
+                child.destroy()
+        for i, e in enumerate(ordered):
+            c = self.cards.get(e.package)
+            if c is None:
+                c = self.cards[e.package] = AppCard(self.cards_frame, self, e)
+                self.register_drop(c)
+            else:
+                c.refresh()
+            if getattr(c, "_card_row", None) != i:
+                c.grid(row=i, column=0, sticky="ew", padx=6, pady=5)
+                c._card_row = i
 
     def _welcome_card(self, parent):
         """Lista vazia (primeiro arranque ou sem apps): ecrã de boas-vindas em vez de uma lista em branco."""
@@ -338,11 +354,16 @@ class AppsMixin:
 
     def load_apk_info(self, e: cfgmod.AppEntry):
         self.apk_info.pop(e.package, None)
-        if e.apk and Path(e.apk).exists() and not bundle.is_bundle(e.apk):
-            try:
-                self.apk_info[e.package] = read_apk(e.apk)
-            except ApkError:
-                log.warning("apk ilegível: %s", e.apk)
+        path = e.apk
+        if not path or bundle.is_bundle(path):
+            return
+
+        def apply(info):
+            if self.cfg.find(e.package) is e and e.apk == path:
+                self.apk_info[e.package] = None if isinstance(info, Exception) else info
+                self.refresh_cards()
+
+        self.bg(lambda: read_apk(path), apply)
 
     def initial_dir(self):
         d = paths.downloads()  # a pasta Transferências do próprio utilizador (onde os APKs costumam estar)
@@ -360,27 +381,38 @@ class AppsMixin:
         ], T("btn.add"), T("btn.cancel"))
         if not res:
             return
-        if res["apk"] and not res["package"]:
-            try:
-                info = read_apk(res["apk"])
+        if res["apk"] and not bundle.is_bundle(res["apk"]):
+            def complete(info):
+                if isinstance(info, Exception):
+                    self.dialog(T("dlg.error"), T("dlg.bad_apk", err=str(info)))
+                    return
+                if res["package"] and res["package"] != info.package:
+                    self.dialog(T("dlg.error"), T("dlg.wrong_pkg", got=info.package, want=res["package"]))
+                    return
                 res["package"] = info.package
                 res["name"] = res["name"] or info.label or info.package.split(".")[-1].title()
-            except ApkError as ex:
-                self.dialog(T("dlg.error"), T("dlg.bad_apk", err=str(ex)))
-                return
+                self._add_validated(res, info)
+            self.bg(lambda: read_apk(res["apk"]), complete)
+            return
+        self._add_validated(res)
+
+    def _add_validated(self, res, info=None):
         if not PKG_RE.match(res["package"]):
             self.dialog(T("dlg.error"), T("dlg.bad_package"))
             return
         if self.cfg.find(res["package"]):
             self.dialog(T("dlg.error"), T("dlg.dup_package"))
             return
-        self.add_entry(cfgmod.AppEntry(res["name"] or res["package"].split(".")[-1], res["package"], res["apk"]))
+        self.add_entry(cfgmod.AppEntry(res["name"] or res["package"].split(".")[-1], res["package"], res["apk"]), info)
 
-    def add_entry(self, e: cfgmod.AppEntry):
+    def add_entry(self, e: cfgmod.AppEntry, info=None):
         self.cfg.previous_apps = [a for a in self.cfg.previous_apps if a.package != e.package]
         self.cfg.apps.append(e)
         self.save_cfg()
-        self.load_apk_info(e)
+        if info is None:
+            self.load_apk_info(e)
+        else:
+            self.apk_info[e.package] = info
         self.render_cards()
         self.select_app(e.package)
         self._versions_due = 0
@@ -404,18 +436,24 @@ class AppsMixin:
                                        initialdir=self.initial_dir())
         if not p:
             return
-        try:
-            info = read_apk(p)
-        except ApkError as ex:
-            self.dialog(T("dlg.error"), T("dlg.bad_apk", err=str(ex)))
-            return
-        if info.package != e.package:
-            self.dialog(T("dlg.error"), T("dlg.wrong_pkg", got=info.package, want=e.package))
-            return
-        e.apk = p
-        self.apk_info[e.package] = info
-        self.save_cfg()
-        self.refresh_cards()
+        e._pick_generation = generation = getattr(e, "_pick_generation", 0) + 1
+        original = e.apk
+
+        def complete(info):
+            if self.cfg.find(e.package) is not e or e.apk != original or generation != e._pick_generation:
+                return
+            if isinstance(info, Exception):
+                self.dialog(T("dlg.error"), T("dlg.bad_apk", err=str(info)))
+                return
+            if info.package != e.package:
+                self.dialog(T("dlg.error"), T("dlg.wrong_pkg", got=info.package, want=e.package))
+                return
+            e.apk = p
+            self.apk_info[e.package] = info
+            self.save_cfg()
+            self.refresh_cards()
+
+        self.bg(lambda: read_apk(p), complete)
 
     def pick_apks(self):
         ps = filedialog.askopenfilenames(parent=self, title=T("dlg.pick_apk"), filetypes=APK_TYPES,
@@ -563,6 +601,19 @@ class AppsMixin:
 
     def handle_files(self, files: list[str]):
         """APKs/bundles -> instalar (pastas são percorridas); tudo o resto -> enviar para Transferências."""
+        serial = self.adb.serial
+        def complete(result):
+            if isinstance(result, Exception):
+                self.toast(str(result)[:140], "warn")
+                return
+            if serial != self.adb.serial:
+                self.toast(T("msg.switching"), "warn")
+                return
+            self._dispatch_drop(*result)
+        self.bg(lambda: self._classify_drop(files), complete)
+
+    @staticmethod
+    def _classify_drop(files):
         apks, others = [], []
         for f in files:
             p = Path(f)
@@ -576,6 +627,9 @@ class AppsMixin:
                 apks.append(f)
             else:
                 others.append(f)
+        return apks, others
+
+    def _dispatch_drop(self, apks, others):
         if not apks and not others:
             self.toast(T("drop.not_apk"), "warn")
             return
@@ -661,8 +715,10 @@ class AppsMixin:
         if not self.device_ready:
             return
 
+        serial = self.adb.serial
+
         def done(info):
-            if isinstance(info, Exception):
+            if serial != self.adb.serial or isinstance(info, Exception):
                 return
             if info:
                 self.pkg_info[pkg] = info
@@ -714,6 +770,7 @@ class AppsMixin:
         if not files:
             return
         dg = bool(self.dg_var.get()) if hasattr(self, "dg_var") else self.cfg.allow_downgrade
+        target = self.adb.serial
         abil = self.dev_info.get("abilist")
         self.activity_start("check", T("inst.checking"))
 
@@ -722,6 +779,9 @@ class AppsMixin:
 
         def done(items):
             self.activity_end("check")
+            if not self.device_ready or target != self.adb.serial:
+                self.toast(T("msg.switching"), "warn")
+                return
             if isinstance(items, Exception):
                 self.result(False, str(items)[:140])
                 self.dialog(T("dlg.error"), str(items))

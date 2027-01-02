@@ -30,6 +30,8 @@ PLACES = [("/sdcard", "places.root"), ("/sdcard/Download", "places.download"), (
 class FilesMixin:
     def init_files(self):
         self.fpath = "/sdcard"
+        self._dir_generation = 0
+        self._dir_pending = False
         self.fitems: dict[str, parsers.RemoteFile] = {}
         self._fphotos: dict = {}
         self.fhist: list[str] = []
@@ -164,7 +166,7 @@ class FilesMixin:
             self.fnote.grid_remove()
 
     def files_enter(self):
-        if self.device_ready and hasattr(self, "tree") and not self.fitems:
+        if self.device_ready and hasattr(self, "tree") and not self.fitems and not self._dir_pending:
             self.files_load()
 
     # ------------------------------------------------------------------ navegação
@@ -177,7 +179,16 @@ class FilesMixin:
     def files_up(self):
         self.files_load(parsers.parent_remote(self.fpath))
 
+    def invalidate_files(self):
+        self._dir_generation += 1
+        self._dir_pending = False
+        self.fitems.clear()
+        if hasattr(self, "tree") and self.tree.winfo_exists():
+            self.tree.delete(*self.tree.get_children())
+            self.set_fnote("")
+
     def files_load(self, path: str | None = None):
+        self.invalidate_files()
         if path is not None:
             self.fpath = path if path.startswith("/") else "/" + path
         if not hasattr(self, "tree"):
@@ -189,13 +200,18 @@ class FilesMixin:
             self.tree.delete(*self.tree.get_children())
             self.set_fnote(T("msg.need_phone"))
             return
-        want = self.fpath
+        want, token, serial = self.fpath, self._dir_generation, self.adb.serial
+        self._dir_pending = True
+        self.set_fnote(T("msg.refreshing"))
+
+        def current():
+            return (token == self._dir_generation and self.device_ready and self.adb.serial == serial
+                    and want == self.fpath and self.tree.winfo_exists())
 
         def done(res):
-            if want != self.fpath or not self.tree.winfo_exists():
+            if not current():
                 return
-            self.tree.delete(*self.tree.get_children())
-            self.fitems = {}
+            self._dir_pending = False
             if isinstance(res, AdbError):
                 msg = {"ls_permission": T("files.err_perm"), "ls_missing": T("files.err_missing"),
                        "ls_notdir": T("files.err_notdir")}.get(res.code, T("files.err_other", err=res.detail[-120:]))
@@ -204,12 +220,30 @@ class FilesMixin:
             if isinstance(res, Exception):
                 self.set_fnote(str(res))
                 return
-            for it in res:
-                iid = self.tree.insert("", "end", text="  " + it.name, image=self._fphotos["dir" if it.is_dir else "file"],
-                                       values=("" if it.is_dir else parsers.human_bytes(it.size), it.date))
-                self.fitems[iid] = it
             if not res:
                 self.set_fnote(T("files.empty"))
+                return
+            self._dir_pending = True
+            rows = iter(res)
+
+            def paint():
+                if not current():
+                    return
+                deadline = time.perf_counter() + .005
+                for _ in range(80):
+                    it = next(rows, None)
+                    if it is None:
+                        self._dir_pending = False
+                        self.set_fnote("")
+                        return
+                    iid = self.tree.insert("", "end", text="  " + it.name, image=self._fphotos["dir" if it.is_dir else "file"],
+                                           values=("" if it.is_dir else parsers.human_bytes(it.size), it.date))
+                    self.fitems[iid] = it
+                    if time.perf_counter() >= deadline:
+                        break
+                self.set_fnote(f"{len(self.fitems)} / {len(res)}")
+                self.after(5, paint)
+            paint()
 
         self.bg(lambda: self.adb.list_dir(want), done)
 
@@ -226,7 +260,14 @@ class FilesMixin:
             self.files_load(full)
         elif it.link and self.need_device():
             # ligação simbólica (ex.: «sdcard -> /storage/self/primary»): se apontar para uma pasta, entra nela
-            self.bg(lambda: self.adb.is_dir(full), lambda r: self.files_load(full) if r is True else self.files_pull())
+            token = self._dir_generation
+            def resolved(result):
+                if token == self._dir_generation and self.selected_files() == sel and self.device_ready:
+                    if result is True:
+                        self.files_load(full)
+                    elif result is False:
+                        self.files_pull()
+            self.bg(lambda: self.adb.is_dir(full), resolved)
         else:
             self.files_pull()
 

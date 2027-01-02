@@ -40,7 +40,7 @@ sealed class Setup : Form {
         dynamic lnk=shell.CreateShortcut(Link(parent));
         lnk.TargetPath=App(dir);
         lnk.WorkingDirectory=dir;
-        lnk.Description="APKit 0.2.9 • DanielPro";
+        lnk.Description="APKit 0.2.10 • DanielPro";
         lnk.Save();
     }
     static void RemoveLink(string parent,string dir) {
@@ -54,7 +54,7 @@ sealed class Setup : Form {
         File.Copy(Self,Uninstaller(dir),false);
         using(var k=Registry.CurrentUser.CreateSubKey(Key)){
             k.SetValue("DisplayName","APKit");
-            k.SetValue("DisplayVersion","0.2.9");
+            k.SetValue("DisplayVersion","0.2.10");
             k.SetValue("Publisher","DanielPro");
             k.SetValue("DisplayIcon",App(dir));
             k.SetValue("InstallLocation",dir);
@@ -133,13 +133,13 @@ sealed class Setup : Form {
         step=n;
         page.Controls.Clear();
         title.Text=new[]{"Bem-vindo ao APKit","Destino e atalhos","Tudo pronto?","A instalar…","Instalação concluída"}[step];
-        stage.Text="0"+(step+1)+"   /   05      APKit 0.2.9";
+        stage.Text="0"+(step+1)+"   /   05      APKit 0.2.10";
         back.Visible=existing==null && (n==1 || n==2);
         next.Enabled=n!=3;
         next.Text=n==2?"Instalar":n==4?"Concluir":"Avançar";
         if(existing!=null){
             title.Text=n==2?"Actualizar o APKit":n==3?"A actualizar…":"Actualização concluída";
-            stage.Text="APKit  "+previous+"   →   0.2.9";
+            stage.Text="APKit  "+previous+"   →   0.2.10";
             if(n==2){
                 next.Text="Actualizar";
                 Note("Feche o APKit antes de continuar. As definições e os atalhos serão mantidos.\r\n\r\n"+existing);
@@ -199,13 +199,13 @@ sealed class Setup : Form {
                     ()=>{using(var k=Registry.CurrentUser.OpenSubKey(Key,true)){
                         if(k==null || !Same(dir,k.GetValue("InstallLocation") as string) || previous!=(k.GetValue("DisplayVersion") as string))
                             throw new IOException("A instalação mudou.");
-                        k.SetValue("DisplayVersion","0.2.9");
+                        k.SetValue("DisplayVersion","0.2.10");
                     }}));
                 ShowStep(4);
                 return;
             }
             int result=await Task.Run(()=>Payload.Run(new[]{"install",dir,Here}));
-            if(result!=0)throw new IOException(result==3?"O ZIP não corresponde à versão oficial 0.2.9.":"Verifique a pasta de destino, as permissões e o espaço livre.");
+            if(result!=0)throw new IOException(result==3?"O ZIP não corresponde à versão oficial 0.2.10.":"Verifique a pasta de destino, as permissões e o espaço livre.");
             Register(dir,shortcut.Checked);
             ShowStep(4);
         }catch(Exception e){MessageBox.Show(e.Message,"APKit");if(step==3)ShowStep(existing==null?1:2);}
